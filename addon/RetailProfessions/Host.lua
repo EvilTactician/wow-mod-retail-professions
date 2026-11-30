@@ -83,13 +83,26 @@ function provider.controls(parent)
 end
 
 function provider.header(parent)
-	logHolder = logHolder or CreateFrame("Frame")
+	if not logHolder then
+		logHolder = CreateFrame("Frame")
+		-- As narrow as what shows, so DragonUI's lock after it sits close.
+		local function fit() logHolder:SetWidth(pieces.log:IsShown() and 23 or 1) end
+		pieces.log:HookScript("OnShow", fit)
+		pieces.log:HookScript("OnHide", fit)
+		logHolder.fit = fit
+	end
 	logHolder:SetParent(parent)
-	logHolder:SetSize(23, 23)
+	logHolder:SetHeight(23)
+	logHolder.fit()
 	pieces.log:SetParent(logHolder)
 	pieces.log:ClearAllPoints()
 	pieces.log:SetPoint("LEFT", logHolder, "LEFT", 0, 0)
 	return logHolder
+end
+
+-- Left of the rank bar (DragonUI 4+): Back (Back.lua).
+function provider.back(parent)
+	return RPF.BackHolder(parent)
 end
 
 -- Milling, Prospecting or someone's linked profession; Blizzard's title otherwise.
