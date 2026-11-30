@@ -1,10 +1,10 @@
-# Retail Professions 1.25.8
+# Retail Professions 1.25.9
 
 <div align="center">
   
 ![Interface Version](https://img.shields.io/badge/Interface-30300-blue)
 ![WoW Version](https://img.shields.io/badge/WoW-3.3.5a-orange)
-[![Version](https://img.shields.io/badge/Version-1.25.8-green)](https://github.com/EvilTactician/wow-mod-retail-professions)
+[![Version](https://img.shields.io/badge/Version-1.25.9-green)](https://github.com/EvilTactician/wow-mod-retail-professions)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
 </div>
@@ -50,7 +50,8 @@ crafting speed**, earned by skill.
   (orange = sure, yellow = likely, green = unlikely, none = no more skill-ups) and how many you
   can make in brackets, with what the reagent bank adds in blue: `Copper Bracers [3+2]`.
 - Categories the game names alike are told apart: Tailoring's bolts sit under **Bolts** and its
-  nets under **Nets**, Leatherworking's cured leather under **Cured Leather**, each folding apart
+  nets under **Nets**, Leatherworking's cured leather under **Cured Leather** and its drums under
+  **Drums** (its other odds and ends join the other **Other**), each folding apart
   from the category it shared a name with. What's folded is remembered per profession.
 - **Favorites**: the star beside a recipe's name puts it in a Favorites group at the top.
 - **Unlearned recipes**, greyed, grouped by skill tier (Journeyman, Expert ...) with the skill

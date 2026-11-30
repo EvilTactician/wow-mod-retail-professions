@@ -369,17 +369,26 @@ local function anySlot(h)
 	return false
 end
 
-local function allNets(h)
-	for _, r in ipairs(h.recipes) do if not r.name:find(" Net$") then return false end end
-	return #h.recipes > 0
-end
+local function unworn(h) return not anySlot(h) end
 
--- name = { new name, which of the repeats takes it }
+-- name = { { new name, header = which repeat takes it } or { new name, recipe = what belongs } }.
+-- A recipe rule goes to the repeat where most recipes belong, and moves the ones that don't
+-- to the repeat that keeps the name.
 local RENAMED = {
-	Cloth = { "Bolts", function (h) return not anySlot(h) end },
-	Leather = { "Cured Leather", function (h) return not anySlot(h) end },
-	Other = { "Nets", allNets },
+	Cloth = { { "Bolts", header = unworn } },
+	Leather = { { "Cured Leather", header = unworn } },
+	Other = {
+		{ "Nets", recipe = function (r) return r.name:find(" Net$") end },
+		{ "Drums", recipe = function (r) return r.name:find("Drums") end },
+	},
 }
+
+local function takes(rule, h)
+	if rule.header then return rule.header(h) end
+	local n = 0
+	for _, r in ipairs(h.recipes) do if rule.recipe(r) then n = n + 1 end end
+	return n * 2 > #h.recipes
+end
 
 -- The open profession, for the collapsed-state keys.
 function M.KeyPrefix()
@@ -393,13 +402,24 @@ function M.TidyHeaders(headers)
 		table.insert(byName[h.name], h)
 	end
 	for name, same in pairs(byName) do
-		local rename = RENAMED[name]
-		if #same > 1 and rename then
-			-- Only while one of them keeps the name.
-			local takes = {}
-			for _, h in ipairs(same) do if rename[2](h) then table.insert(takes, h) end end
-			if #takes > 0 and #takes < #same then
-				for _, h in ipairs(takes) do h.name = rename[1] end
+		for _, rule in ipairs(RENAMED[name] or {}) do
+			-- Only between repeats still named alike, and while one of them keeps the name.
+			local alike, taking, keeping = {}, {}, nil
+			for _, h in ipairs(same) do if h.name == name then table.insert(alike, h) end end
+			for _, h in ipairs(alike) do
+				if takes(rule, h) then table.insert(taking, h) else keeping = keeping or h end
+			end
+			if #alike > 1 and #taking > 0 and keeping then
+				for _, h in ipairs(taking) do
+					h.name = rule[1]
+					if rule.recipe then
+						local stay = {}
+						for _, r in ipairs(h.recipes) do
+							table.insert(rule.recipe(r) and stay or keeping.recipes, r)
+						end
+						h.recipes = stay
+					end
+				end
 			end
 		end
 	end
