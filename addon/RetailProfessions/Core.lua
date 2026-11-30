@@ -261,14 +261,6 @@ function RPF.AddSkillLines(tip, baseRank, bonus, maxRank)
 	end
 end
 
--- The skill tier a requirement falls into, for grouping unlearned recipes.
-function RPF.TierOf(skill)
-	for _, r in ipairs(RANKS) do
-		if (skill or 0) < r[1] then return r[1] - 75, r[2] end
-	end
-	return 375, RANKS[#RANKS][2]
-end
-
 -- Every profession the player knows: { profession, rank, maxRank, skillIndex } in
 -- primary, secondary, class order.
 local ignoreSkillEventsUntil = 0

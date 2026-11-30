@@ -350,7 +350,7 @@ function M.Scan()
 		end
 	end
 
-	headers = M.TidyHeaders(headers)
+	M.AssignGroups(recipes, unlearned)
 
 	M.recipes, M.bySpell, M.headers, M.unlearned = recipes, bySpell, headers, unlearned
 	M.hasServerData = list ~= nil
@@ -359,81 +359,120 @@ function M.Scan()
 	return true
 end
 
--- The client's headers are item subclasses, so some repeat (Tailoring's cloth armour and its
--- bolts are both "Cloth"). Once per scan, a repeated name takes a name of its own where we can
--- tell which is which, and every header gets a key of its own, per profession, for its
--- collapsed state.
-
-local function anySlot(h)
-	for _, r in ipairs(h.recipes) do if r.slot then return true end end
-	return false
-end
-
-local function unworn(h) return not anySlot(h) end
-
--- name = { { new name, header = which repeat takes it } or { new name, recipe = what belongs } }.
--- A recipe rule goes to the repeat where most recipes belong, and moves the ones that don't
--- to the repeat that keeps the name.
-local RENAMED = {
-	Cloth = { { "Bolts", header = unworn } },
-	Leather = { { "Cured Leather", header = unworn } },
-	Other = {
-		{ "Nets", recipe = function (r) return r.name:find(" Net$") end },
-		{ "Drums", recipe = function (r) return r.name:find("Drums") end },
-	},
-}
-
-local function takes(rule, h)
-	if rule.header then return rule.header(h) end
-	local n = 0
-	for _, r in ipairs(h.recipes) do if rule.recipe(r) then n = n + 1 end end
-	return n * 2 > #h.recipes
-end
-
 -- The open profession, for the collapsed-state keys.
 function M.KeyPrefix()
 	return tostring(M.skill or M.skillName or "") .. ":"
 end
 
-function M.TidyHeaders(headers)
-	local byName = {}
-	for _, h in ipairs(headers) do
-		byName[h.name] = byName[h.name] or {}
-		table.insert(byName[h.name], h)
-	end
-	for name, same in pairs(byName) do
-		for _, rule in ipairs(RENAMED[name] or {}) do
-			-- Only between repeats still named alike, and while one of them keeps the name.
-			local alike, taking, keeping = {}, {}, nil
-			for _, h in ipairs(same) do if h.name == name then table.insert(alike, h) end end
-			for _, h in ipairs(alike) do
-				if takes(rule, h) then table.insert(taking, h) else keeping = keeping or h end
-			end
-			if #alike > 1 and #taking > 0 and keeping then
-				for _, h in ipairs(taking) do
-					h.name = rule[1]
-					if rule.recipe then
-						local stay = {}
-						for _, r in ipairs(h.recipes) do
-							table.insert(rule.recipe(r) and stay or keeping.recipes, r)
-						end
-						h.recipes = stay
-					end
-				end
-			end
+-----------------------------------------
+-- groups
+
+-- What's worn (and enchants, by the slot they go on) is grouped by slot, in paper-doll order.
+-- Bags and quivers keep the game's categories, so profession bags stay apart from ordinary ones.
+-- The rest keep the profession's categories, a few renamed so ones the game names alike are told
+-- apart. Unlearned recipes have no category from the client, which names its categories after
+-- the made item's subclass, so that is theirs. Worked out once per scan; a recipe whose item
+-- isn't cached yet waits under Other.
+
+-- How far past the player's skill "Also show ones up to 20 skill points ahead" looks.
+M.LEARN_AHEAD = 20
+
+local NOT_WORN = { INVTYPE_BAG = true, INVTYPE_QUIVER = true }
+local SLOT_RANK = {}
+for i, slot in ipairs(M.SLOT_ORDER) do SLOT_RANK[slot] = i end
+
+-- Only for what isn't worn: Tailoring's cloth then is its bolts, Leatherworking's leather its
+-- cured leather.
+local RENAMED = {
+	Cloth = function () return "Bolts" end,
+	Leather = function () return "Cured Leather" end,
+	Other = function (r)
+		if r.name:find(" Net$") then return "Nets" end
+		if r.name:find("Drums") then return "Drums" end
+	end,
+}
+
+local subclassOf = {} -- item -> its subclass's name, once the client has it
+
+local function category(r)
+	local name = r.learned and r.header or nil
+	if not name and r.item and r.item > 0 then
+		name = subclassOf[r.item]
+		if not name then
+			name = RPF.Item(r.item) and select(7, GetItemInfo(r.item)) or nil
+			if not name then return nil end
+			subclassOf[r.item] = name
 		end
 	end
+	if not name or name == "" then name = OTHER or "Other" end
+	local rename = RENAMED[name]
+	return rename and rename(r) or name
+end
 
-	local seen = {}
-	local prefix = M.KeyPrefix()
-	for _, h in ipairs(headers) do
-		local key = "h:" .. prefix .. h.name
-		seen[key] = (seen[key] or 0) + 1
-		if seen[key] > 1 then key = key .. "#" .. seen[key] end
-		h.key = key
-		for _, r in ipairs(h.recipes) do r.header, r.headerKey = h.name, key end
+-- Every recipe's group: r.group, r.groupKey (its collapsed-state key) and, for a slot, r.slotRank.
+-- Returns how many wait on an item.
+function M.AssignGroups(recipes, unlearned)
+	local prefix, waiting = M.KeyPrefix(), 0
+	for _, list in ipairs({ recipes, unlearned }) do
+		for _, r in ipairs(list) do
+			local name
+			r.slotRank, r.waiting = nil, nil
+			if r.slot and not NOT_WORN[r.slot] then
+				name, r.slotRank = M.SlotName(r.slot), SLOT_RANK[r.slot] or #M.SLOT_ORDER + 1
+			else
+				name = category(r)
+				if not name then
+					name, r.waiting, waiting = OTHER or "Other", true, waiting + 1
+				end
+			end
+			r.group, r.groupKey = name, "g:" .. prefix .. name
+		end
 	end
-	return headers
+	M.waitingItems = waiting
+	return waiting
+end
+
+-- After items arrived: true when a waiting recipe found its group.
+function M.Regroup()
+	if (M.waitingItems or 0) == 0 then return false end
+	local before = M.waitingItems
+	return M.AssignGroups(M.recipes, M.unlearned) ~= before
+end
+
+-- The groups in list order: slots in paper-doll order, then the categories as the client lists
+-- them (ones only unlearned recipes have after those), Other last. In each, the learned recipes
+-- in the client's order, then the unlearned, lowest skill first (M.unlearned is sorted so).
+-- state = { unlearned, learnableOnly, learnAhead }
+function M.Groups(state)
+	local byKey, slotted, others = {}, {}, {}
+	local function put(r)
+		local g = byKey[r.groupKey]
+		if not g then
+			g = { name = r.group, key = r.groupKey, rank = r.slotRank, list = {} }
+			byKey[r.groupKey] = g
+			table.insert(r.slotRank and slotted or others, g)
+		elseif r.slotRank and r.slotRank < g.rank then
+			g.rank = r.slotRank -- two slots of one name (the two kinds of Ranged)
+		end
+		table.insert(g.list, r)
+	end
+	for _, r in ipairs(M.recipes) do put(r) end
+	if state.unlearned then
+		-- Nothing past the player's era; with a learnable filter, nothing past its reach.
+		local rank, cap = M.baseRank or M.rank or 0, RPF.skillCap
+		local reach = state.learnAhead and rank + M.LEARN_AHEAD or state.learnableOnly and rank or nil
+		for _, r in ipairs(M.unlearned) do
+			if (not cap or r.reqSkill <= cap) and (not reach or r.reqSkill <= reach) then put(r) end
+		end
+	end
+	table.sort(slotted, function (a, b) return a.rank < b.rank end)
+	local out, other = {}, nil
+	for _, g in ipairs(slotted) do table.insert(out, g) end
+	for _, g in ipairs(others) do
+		if g.name == (OTHER or "Other") then other = g else table.insert(out, g) end
+	end
+	if other then table.insert(out, other) end
+	return out
 end
 
 -- The client's list no longer matches what we read: clear the filters again (once a second at
@@ -494,7 +533,7 @@ function M.Matcher(state)
 	local text = state.text and state.text ~= "" and state.text:lower() or nil
 	local rank = M.baseRank or M.rank or 0
 	return function (r)
-		if state.slot and r.slot ~= state.slot then return false end
+		if state.group and r.group ~= state.group then return false end
 		if state.skillUp and M.DifficultyAt(r, rank) == "trivial" then return false end
 		if state.haveMats then
 			local bags, bank = M.Craftable(r)
@@ -512,16 +551,15 @@ function M.Matcher(state)
 	end
 end
 
--- state = { text, haveMats, skillUp, slot, unlearned, learnableOnly, favorites = { [spell] = true } }
+-- state = { text, haveMats, skillUp, group, unlearned, learnableOnly, learnAhead, favorites = { [spell] = true } }
 -- rows = { { header = name, key, count, collapsed } | { recipe = r } }
 function M.Rows(state, collapsed)
 	local text = state.text and state.text ~= "" and state.text:lower() or nil
-	local rank = M.baseRank or M.rank or 0
 	local matches = M.Matcher(state)
 
 	-- A search lists the recipes it found by name before the ones it found by a reagent
 	-- ("bolt of runecloth" puts the bolt above everything sewn from it), and the groups holding
-	-- a name match before the rest. Otherwise the client's order stands.
+	-- a name match before the rest. Otherwise the groups' order stands (M.Groups).
 	local named = {}
 	local groups = {}
 	local function addGroup(name, key, list, extra)
@@ -550,32 +588,7 @@ function M.Rows(state, collapsed)
 		addGroup(FAVORITES or "Favorites", "fav:" .. M.KeyPrefix(), favorites)
 	end
 
-	for _, h in ipairs(M.headers) do
-		addGroup(h.name, h.key or ("h:" .. M.KeyPrefix() .. h.name), h.recipes)
-	end
-
-	if state.unlearned and #M.unlearned > 0 then
-		-- Grouped by the skill tier they need, past the player's reach last.
-		local cap = RPF.skillCap
-		local tiers, order = {}, {}
-		for _, r in ipairs(M.unlearned) do
-			if not cap or r.reqSkill <= cap then
-				if not state.learnableOnly or r.reqSkill <= rank then
-					local low, title = RPF.TierOf(r.reqSkill)
-					if not tiers[low] then
-						tiers[low] = { title = title, list = {} }
-						table.insert(order, low)
-					end
-					table.insert(tiers[low].list, r)
-				end
-			end
-		end
-		table.sort(order)
-		for _, low in ipairs(order) do
-			local t = tiers[low]
-			addGroup("Unlearned: " .. t.title, "u:" .. M.KeyPrefix() .. low, t.list, string.format("%d-%d", math.max(1, low), low + 75))
-		end
-	end
+	for _, g in ipairs(M.Groups(state)) do addGroup(g.name, g.key, g.list) end
 
 	local order = {}
 	if text then
@@ -594,16 +607,6 @@ function M.Rows(state, collapsed)
 		end
 	end
 	return rows
-end
-
--- Slots that occur among the recipes, for the filter menu.
-function M.SlotsPresent()
-	local seen = {}
-	for _, r in ipairs(M.recipes) do if r.slot then seen[r.slot] = true end end
-	for _, r in ipairs(M.unlearned) do if r.slot then seen[r.slot] = true end end
-	local out = {}
-	for _, slot in ipairs(M.SLOT_ORDER) do if seen[slot] then table.insert(out, slot) end end
-	return out
 end
 
 -----------------------------------------

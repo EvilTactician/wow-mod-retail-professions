@@ -276,7 +276,7 @@ if not filterButton.hasArrow then
 	arrow:SetPoint("RIGHT", filterButton, "RIGHT", -6, 0)
 end
 
-RPF.filter = { text = "", haveMats = false, skillUp = false, slot = nil, learnableOnly = false }
+RPF.filter = { text = "", haveMats = false, skillUp = false, group = nil, learnableOnly = false, learnAhead = false }
 RPF.selected = nil -- the selected recipe (from the model)
 
 local list
@@ -343,8 +343,19 @@ local function filterMenu()
 				RetailProfessionsDB.showUnlearned = not RetailProfessionsDB.showUnlearned
 				Rebuild()
 			end })
-		table.insert(items, { text = "    Only ones I can learn now", checked = f.learnableOnly, keepShownOnClick = true,
-			isNotRadio = true, disabled = not RetailProfessionsDB.showUnlearned, func = toggle("learnableOnly") })
+		-- One or the other: ticking one clears the other, and the menu closes so it shows.
+		local function reach(key, other)
+			return function ()
+				f[key] = not f[key]
+				if f[key] then f[other] = false end
+				CloseDropDownMenus()
+				Rebuild()
+			end
+		end
+		table.insert(items, { text = "    Only ones I can learn now", checked = f.learnableOnly, isNotRadio = true,
+			disabled = not RetailProfessionsDB.showUnlearned, func = reach("learnableOnly", "learnAhead") })
+		table.insert(items, { text = "    Also ones up to " .. M.LEARN_AHEAD .. " skill points ahead", checked = f.learnAhead,
+			isNotRadio = true, disabled = not RetailProfessionsDB.showUnlearned, func = reach("learnAhead", "learnableOnly") })
 	end
 	if RPF.HasReagentBank() then
 		table.insert(items, { text = "Count the reagent bank", checked = RetailProfessionsDB.countBank, keepShownOnClick = true,
@@ -354,14 +365,16 @@ local function filterMenu()
 			end })
 	end
 
-	local slots = refine and {} or M.SlotsPresent()
-	if #slots > 0 then
-		local sub = { { text = "All slots", checked = f.slot == nil, func = function () f.slot = nil; CloseDropDownMenus(); Rebuild() end } }
-		for _, slot in ipairs(slots) do
-			table.insert(sub, { text = M.SlotName(slot), checked = f.slot == slot,
-				func = function () f.slot = slot; CloseDropDownMenus(); Rebuild() end })
+	-- Any one of the list's groups: the slots and the profession's categories.
+	local groups = refine and {} or M.Groups({ unlearned = RetailProfessionsDB.showUnlearned and not M.linked,
+		learnableOnly = f.learnableOnly, learnAhead = f.learnAhead })
+	if #groups > 1 or f.group then
+		local sub = { { text = "All groups", checked = f.group == nil, func = function () f.group = nil; CloseDropDownMenus(); Rebuild() end } }
+		for _, g in ipairs(groups) do
+			table.insert(sub, { text = g.name, checked = f.group == g.name,
+				func = function () f.group, f.groupSkill = g.name, M.skill; CloseDropDownMenus(); Rebuild() end })
 		end
-		table.insert(items, { text = "Slot" .. (f.slot and (": |cffffffff" .. M.SlotName(f.slot) .. "|r") or ""),
+		table.insert(items, { text = "Group" .. (f.group and (": |cffffffff" .. f.group .. "|r") or ""),
 			hasArrow = true, notCheckable = true, menuList = sub })
 	end
 
@@ -371,7 +384,7 @@ local function filterMenu()
 		local prefix = M.KeyPrefix()
 		for key in pairs(RetailProfessionsCharDB.collapsed) do
 			local kind, rest = key:match("^(%a+):(.*)$")
-			if not (kind == "h" or kind == "u" or kind == "fav") or rest:sub(1, #prefix) == prefix then
+			if not (kind == "g" or kind == "h" or kind == "u" or kind == "fav") or rest:sub(1, #prefix) == prefix then
 				RetailProfessionsCharDB.collapsed[key] = nil
 			end
 		end
@@ -385,7 +398,7 @@ local function filterMenu()
 		Rebuild(true)
 	end })
 	table.insert(items, { text = "Reset filters", notCheckable = true, func = function ()
-		f.haveMats, f.skillUp, f.slot, f.learnableOnly = false, false, nil, false
+		f.haveMats, f.skillUp, f.group, f.learnableOnly, f.learnAhead = false, false, nil, false, false
 		search:SetText("")
 		Rebuild()
 	end })
@@ -436,7 +449,7 @@ profitButton:SetScript("OnLeave", function () GameTooltip:Hide() end)
 local function filtersActive()
 	local f = RPF.filter
 	if RPF.Refine.Active() then return f.haveMats end
-	return f.haveMats or f.skillUp or f.slot or f.learnableOnly
+	return f.haveMats or f.skillUp or f.group or f.learnableOnly or f.learnAhead
 end
 
 -----------------------------------------
@@ -1140,8 +1153,11 @@ Rebuild = function (viewOnly)
 	if not RPF.IsOpen() then return end
 	if not viewOnly and not M.Scan() then return end
 	local f = RPF.filter
-	local state = { text = f.text, haveMats = f.haveMats, skillUp = f.skillUp, slot = f.slot,
+	-- A group is the profession's: another profession's list isn't filtered by it.
+	if f.group and f.groupSkill ~= M.skill then f.group = nil end
+	local state = { text = f.text, haveMats = f.haveMats, skillUp = f.skillUp, group = f.group,
 		unlearned = RetailProfessionsDB.showUnlearned and not M.linked, learnableOnly = f.learnableOnly,
+		learnAhead = f.learnAhead,
 		favorites = not M.linked and RetailProfessionsCharDB.favorites or nil }
 	local refine = RPF.Refine.Active()
 	local rows
@@ -1209,8 +1225,13 @@ function RPF.SelectSpell(spell)
 	if not r then return false end
 	-- Recipes, not herbs or ore.
 	RPF.Refine.SetView(nil)
-	if not r.learned then RetailProfessionsDB.showUnlearned = true end
-	RetailProfessionsCharDB.collapsed[r.headerKey or ("h:" .. M.KeyPrefix() .. (r.header or ""))] = nil
+	-- Shown, whatever the filters left out.
+	if not r.learned then
+		RetailProfessionsDB.showUnlearned = true
+		RPF.filter.learnableOnly, RPF.filter.learnAhead = false, false
+	end
+	if RPF.filter.group ~= r.group then RPF.filter.group = nil end
+	if r.groupKey then RetailProfessionsCharDB.collapsed[r.groupKey] = nil end
 	RPF.filter.text = ""
 	search:SetText("")
 	Rebuild(true)
@@ -1308,7 +1329,8 @@ RPF.On("GEAR_TOOLS", function (skill)
 end)
 RPF.On("ITEM_INFO", function ()
 	if RPF.IsOpen() then
-		list:Refresh()
+		-- An unlearned recipe may have been waiting on its item for its group.
+		if M.Regroup() then Rebuild(true) else list:Refresh() end
 		if RPF.selected then RPF.Fire("SELECTED", RPF.selected) end
 	end
 end)
