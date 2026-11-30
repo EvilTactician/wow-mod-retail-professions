@@ -61,12 +61,22 @@ local function tooltip(self)
 	GameTooltip:Show()
 end
 
+-- A tooltip open on the button follows where Back goes next.
+local function refreshTooltip()
+	for _, owner in ipairs({ button, secure }) do
+		if GameTooltip:IsOwned(owner) then
+			if history[#history] and holder:IsShown() then tooltip(owner) else GameTooltip:Hide() end
+		end
+	end
+end
+
 local function update()
 	if not holder then return end
 	local e = history[#history]
 	if not (e and not M.linked and RPF.IsOpen()) then
 		holder:Hide()
 		RPF.BindSpellButton(secure, nil, nil)
+		refreshTooltip()
 		return
 	end
 	holder:Show()
@@ -77,6 +87,7 @@ local function update()
 		RPF.BindSpellButton(secure, nil, nil)
 	end
 	button.icon:SetDesaturated(cast and RPF.InCombat() and true or false)
+	refreshTooltip()
 end
 
 local function push(place)
