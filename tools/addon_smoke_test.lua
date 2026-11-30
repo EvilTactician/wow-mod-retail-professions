@@ -971,7 +971,7 @@ step("search lists name matches before reagent matches", function ()
 	assert(rows[1].header == "Cloth", "unsearched order changed")
 end)
 
-step("repeated headers, bags and quivers are tidied, keyed per profession", function ()
+step("repeated headers are told apart, keyed per profession", function ()
 	local function r(name, slot) return { name = name, slot = slot, reagents = {} } end
 	local out = M.TidyHeaders({
 		{ name = "Cloth", recipes = { r("Linen Vest", "INVTYPE_CHEST") } },
@@ -987,12 +987,12 @@ step("repeated headers, bags and quivers are tidied, keyed per profession", func
 	})
 	local names, keys = {}, {}
 	for _, h in ipairs(out) do table.insert(names, h.name .. "=" .. #h.recipes); keys[h.key] = true end
-	assert(table.concat(names, ", ") == "Cloth=1, Bag=1, Profession Bags=2, Quivers & Ammo Pouches=2, "
+	assert(table.concat(names, ", ") == "Cloth=1, Bag=1, Soul Bag=1, Quiver=1, Herb Bag=1, Ammo Pouch=1, "
 		.. "Bolts=1, Nets=1, Other=1, Misc=0, Misc=0", "tidied: " .. table.concat(names, ", "))
 	assert(keys["h:197:Cloth"] and keys["h:197:Bolts"] and keys["h:197:Misc"] and keys["h:197:Misc#2"],
 		"keys not per profession or not unique")
-	assert(out[3].recipes[1].header == "Profession Bags" and out[3].recipes[1].headerKey == "h:197:Profession Bags",
-		"a merged recipe kept its old header")
+	assert(out[7].recipes[1].header == "Bolts" and out[7].recipes[1].headerKey == "h:197:Bolts",
+		"a renamed header's recipe kept its old name")
 end)
 
 step("have materials counts the reagent bank", function ()

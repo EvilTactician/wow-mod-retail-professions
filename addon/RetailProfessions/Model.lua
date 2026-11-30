@@ -360,11 +360,9 @@ function M.Scan()
 end
 
 -- The client's headers are item subclasses, so some repeat (Tailoring's cloth armour and its
--- bolts are both "Cloth") and bags come one header per kind. Once per scan: a repeated name
--- takes a name of its own where we can tell which is which, the special bags share one group
--- (ordinary bags keep theirs, so they can be hidden apart) and so do quivers and ammo pouches.
--- Every header gets a key of its own, per profession, for its collapsed state.
-local PROFESSION_BAGS, QUIVERS = "Profession Bags", "Quivers & Ammo Pouches"
+-- bolts are both "Cloth"). Once per scan, a repeated name takes a name of its own where we can
+-- tell which is which, and every header gets a key of its own, per profession, for its
+-- collapsed state.
 
 local function anySlot(h)
 	for _, r in ipairs(h.recipes) do if r.slot then return true end end
@@ -383,24 +381,12 @@ local RENAMED = {
 	Other = { "Nets", allNets },
 }
 
--- The client's own names for a class's subclasses (the auction house's lists), or English.
-local function subclasses(class, english)
-	local names = { GetAuctionItemSubClasses and GetAuctionItemSubClasses(class) }
-	return #names > 0 and names or english
-end
-
 -- The open profession, for the collapsed-state keys.
 function M.KeyPrefix()
 	return tostring(M.skill or M.skillName or "") .. ":"
 end
 
 function M.TidyHeaders(headers)
-	local into = {}
-	local bags = subclasses(3, { "Bag", "Soul Bag", "Herb Bag", "Enchanting Bag", "Engineering Bag",
-		"Gem Bag", "Mining Bag", "Leatherworking Bag", "Inscription Bag" })
-	for i = 2, #bags do into[bags[i]] = PROFESSION_BAGS end
-	for _, name in ipairs(subclasses(8, { "Quiver", "Ammo Pouch" })) do into[name] = QUIVERS end
-
 	local byName = {}
 	for _, h in ipairs(headers) do
 		byName[h.name] = byName[h.name] or {}
@@ -418,29 +404,16 @@ function M.TidyHeaders(headers)
 		end
 	end
 
-	local out, merged, seen = {}, {}, {}
-	for _, h in ipairs(headers) do
-		local group = into[h.name]
-		if group then
-			if not merged[group] then
-				merged[group] = { name = group, recipes = {} }
-				table.insert(out, merged[group])
-			end
-			for _, r in ipairs(h.recipes) do table.insert(merged[group].recipes, r) end
-		else
-			table.insert(out, h)
-		end
-	end
-
+	local seen = {}
 	local prefix = M.KeyPrefix()
-	for _, h in ipairs(out) do
+	for _, h in ipairs(headers) do
 		local key = "h:" .. prefix .. h.name
 		seen[key] = (seen[key] or 0) + 1
 		if seen[key] > 1 then key = key .. "#" .. seen[key] end
 		h.key = key
 		for _, r in ipairs(h.recipes) do r.header, r.headerKey = h.name, key end
 	end
-	return out
+	return headers
 end
 
 -- The client's list no longer matches what we read: clear the filters again (once a second at
