@@ -1,10 +1,10 @@
-# Retail Professions 1.25.6
+# Retail Professions 1.25.7
 
 <div align="center">
   
 ![Interface Version](https://img.shields.io/badge/Interface-30300-blue)
 ![WoW Version](https://img.shields.io/badge/WoW-3.3.5a-orange)
-[![Version](https://img.shields.io/badge/Version-1.25.6-green)](https://github.com/EvilTactician/wow-mod-retail-professions)
+[![Version](https://img.shields.io/badge/Version-1.25.7-green)](https://github.com/EvilTactician/wow-mod-retail-professions)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
 </div>
@@ -51,9 +51,9 @@ crafting speed**, earned by skill.
   can make in brackets, with what the reagent bank adds in blue: `Copper Bracers [3+2]`.
 - Categories that would clash or sprawl are tidied: Tailoring's bolts sit under **Bolts** and
   Leatherworking's cured leather under **Cured Leather** (each folds apart from the armour of the
-  same name), the special bags (soul, herb, enchanting, mining ...) share one **Profession Bags**
+  same name), Tailoring's nets under **Nets**, the special bags (soul, herb, enchanting, mining ...) share one **Profession Bags**
   group apart from the ordinary bags, so they can be folded away, and quivers and ammo pouches
-  share **Quivers & Ammo Pouches**.
+  share **Quivers & Ammo Pouches**. What's folded is remembered per profession.
 - **Favorites**: the star beside a recipe's name puts it in a Favorites group at the top.
 - **Unlearned recipes**, greyed, grouped by skill tier (Journeyman, Expert ...) with the skill
   they need.

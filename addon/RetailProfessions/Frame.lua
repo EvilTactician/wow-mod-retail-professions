@@ -363,7 +363,14 @@ local function filterMenu()
 
 	table.insert(items, { text = "", disabled = true, notCheckable = true })
 	table.insert(items, { text = "Expand all", notCheckable = true, func = function ()
-		wipe(RetailProfessionsCharDB.collapsed)
+		-- Other professions' recipe groups stay as they are.
+		local prefix = M.KeyPrefix()
+		for key in pairs(RetailProfessionsCharDB.collapsed) do
+			local kind, rest = key:match("^(%a+):(.*)$")
+			if not (kind == "h" or kind == "u" or kind == "fav") or rest:sub(1, #prefix) == prefix then
+				RetailProfessionsCharDB.collapsed[key] = nil
+			end
+		end
 		Rebuild(true)
 	end })
 	table.insert(items, { text = "Collapse all", notCheckable = true, func = function ()
@@ -1199,7 +1206,7 @@ function RPF.SelectSpell(spell)
 	-- Recipes, not herbs or ore.
 	RPF.Refine.SetView(nil)
 	if not r.learned then RetailProfessionsDB.showUnlearned = true end
-	RetailProfessionsCharDB.collapsed[r.headerKey or ("h:" .. (r.header or ""))] = nil
+	RetailProfessionsCharDB.collapsed[r.headerKey or ("h:" .. M.KeyPrefix() .. (r.header or ""))] = nil
 	RPF.filter.text = ""
 	search:SetText("")
 	Rebuild(true)

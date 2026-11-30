@@ -361,32 +361,45 @@ end
 
 -- The client's headers are item subclasses, so some repeat (Tailoring's cloth armour and its
 -- bolts are both "Cloth") and bags come one header per kind. Once per scan: a repeated name
--- whose recipes make nothing wearable takes a name of its own, the special bags share one
--- group (ordinary bags keep theirs, so they can be hidden apart) and so do quivers and ammo
--- pouches. Every header gets a key of its own for its collapsed state.
-local RENAMED = { Cloth = "Bolts", Leather = "Cured Leather" }
+-- takes a name of its own where we can tell which is which, the special bags share one group
+-- (ordinary bags keep theirs, so they can be hidden apart) and so do quivers and ammo pouches.
+-- Every header gets a key of its own, per profession, for its collapsed state.
 local PROFESSION_BAGS, QUIVERS = "Profession Bags", "Quivers & Ammo Pouches"
-
--- Every recipe whose slot is known has this one, and at least one is known.
-local function allSlot(h, slot)
-	local any = false
-	for _, r in ipairs(h.recipes) do
-		if r.slot then
-			if r.slot ~= slot then return false end
-			any = true
-		end
-	end
-	return any
-end
 
 local function anySlot(h)
 	for _, r in ipairs(h.recipes) do if r.slot then return true end end
 	return false
 end
 
+local function allNets(h)
+	for _, r in ipairs(h.recipes) do if not r.name:find(" Net$") then return false end end
+	return #h.recipes > 0
+end
+
+-- name = { new name, which of the repeats takes it }
+local RENAMED = {
+	Cloth = { "Bolts", function (h) return not anySlot(h) end },
+	Leather = { "Cured Leather", function (h) return not anySlot(h) end },
+	Other = { "Nets", allNets },
+}
+
+-- The client's own names for a class's subclasses (the auction house's lists), or English.
+local function subclasses(class, english)
+	local names = { GetAuctionItemSubClasses and GetAuctionItemSubClasses(class) }
+	return #names > 0 and names or english
+end
+
+-- The open profession, for the collapsed-state keys.
+function M.KeyPrefix()
+	return tostring(M.skill or M.skillName or "") .. ":"
+end
+
 function M.TidyHeaders(headers)
-	-- The ordinary bags' subclass, as the client names it.
-	local ordinaryBag = (GetAuctionItemSubClasses and GetAuctionItemSubClasses(3)) or "Bag"
+	local into = {}
+	local bags = subclasses(3, { "Bag", "Soul Bag", "Herb Bag", "Enchanting Bag", "Engineering Bag",
+		"Gem Bag", "Mining Bag", "Leatherworking Bag", "Inscription Bag" })
+	for i = 2, #bags do into[bags[i]] = PROFESSION_BAGS end
+	for _, name in ipairs(subclasses(8, { "Quiver", "Ammo Pouch" })) do into[name] = QUIVERS end
 
 	local byName = {}
 	for _, h in ipairs(headers) do
@@ -394,38 +407,34 @@ function M.TidyHeaders(headers)
 		table.insert(byName[h.name], h)
 	end
 	for name, same in pairs(byName) do
-		if #same > 1 and RENAMED[name] then
-			local worn = false
-			for _, h in ipairs(same) do if anySlot(h) then worn = true end end
-			if worn then
-				for _, h in ipairs(same) do
-					if not anySlot(h) then h.name = RENAMED[name] end
-				end
+		local rename = RENAMED[name]
+		if #same > 1 and rename then
+			-- Only while one of them keeps the name.
+			local takes = {}
+			for _, h in ipairs(same) do if rename[2](h) then table.insert(takes, h) end end
+			if #takes > 0 and #takes < #same then
+				for _, h in ipairs(takes) do h.name = rename[1] end
 			end
 		end
 	end
 
 	local out, merged, seen = {}, {}, {}
 	for _, h in ipairs(headers) do
-		local into
-		if h.name ~= ordinaryBag and allSlot(h, "INVTYPE_BAG") then
-			into = PROFESSION_BAGS
-		elseif allSlot(h, "INVTYPE_QUIVER") then
-			into = QUIVERS
-		end
-		if into then
-			if not merged[into] then
-				merged[into] = { name = into, recipes = {} }
-				table.insert(out, merged[into])
+		local group = into[h.name]
+		if group then
+			if not merged[group] then
+				merged[group] = { name = group, recipes = {} }
+				table.insert(out, merged[group])
 			end
-			for _, r in ipairs(h.recipes) do table.insert(merged[into].recipes, r) end
+			for _, r in ipairs(h.recipes) do table.insert(merged[group].recipes, r) end
 		else
 			table.insert(out, h)
 		end
 	end
 
+	local prefix = M.KeyPrefix()
 	for _, h in ipairs(out) do
-		local key = "h:" .. h.name
+		local key = "h:" .. prefix .. h.name
 		seen[key] = (seen[key] or 0) + 1
 		if seen[key] > 1 then key = key .. "#" .. seen[key] end
 		h.key = key
@@ -545,11 +554,11 @@ function M.Rows(state, collapsed)
 		local favorites = {}
 		for _, r in ipairs(M.recipes) do if state.favorites[r.spell] then table.insert(favorites, r) end end
 		for _, r in ipairs(M.unlearned) do if state.favorites[r.spell] then table.insert(favorites, r) end end
-		addGroup(FAVORITES or "Favorites", "fav", favorites)
+		addGroup(FAVORITES or "Favorites", "fav:" .. M.KeyPrefix(), favorites)
 	end
 
 	for _, h in ipairs(M.headers) do
-		addGroup(h.name, h.key or ("h:" .. h.name), h.recipes)
+		addGroup(h.name, h.key or ("h:" .. M.KeyPrefix() .. h.name), h.recipes)
 	end
 
 	if state.unlearned and #M.unlearned > 0 then
@@ -571,7 +580,7 @@ function M.Rows(state, collapsed)
 		table.sort(order)
 		for _, low in ipairs(order) do
 			local t = tiers[low]
-			addGroup("Unlearned: " .. t.title, "u:" .. low, t.list, string.format("%d-%d", math.max(1, low), low + 75))
+			addGroup("Unlearned: " .. t.title, "u:" .. M.KeyPrefix() .. low, t.list, string.format("%d-%d", math.max(1, low), low + 75))
 		end
 	end
 
