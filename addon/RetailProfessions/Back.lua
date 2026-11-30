@@ -17,6 +17,9 @@ local history, current = {}, nil
 local going, goingAt
 -- The recipe to pick once the profession a Back opened is in.
 local pendingSpell
+-- Where a jump to another profession is going (a reagent made there, a Training line: Home.lua's
+-- Pend). Opening it lands on its last recipe first; only where it lands is a step.
+local jumping, jumpingAt
 
 local holder, button, secure
 
@@ -180,6 +183,16 @@ RPF.On("SELECTED", function (r)
 			return
 		end
 		going = nil
+		if jumping and GetTime() - jumpingAt < 5 and here.skill == jumping.skill then
+			local spot = (not jumping.spell or here.spell == jumping.spell)
+				and (not jumping.code or here.refine == jumping.code and itemOf(here.key) == jumping.item)
+			if not spot then
+				-- Landed on the way: the step is from where you were to where it's going.
+				update()
+				return
+			end
+			jumping = nil
+		end
 		if current and not same(here, current) then push(current) end
 		current = here
 	end
@@ -194,6 +207,10 @@ RPF.On("REBUILT", function ()
 	if GetTime() - goingAt < 5 then RPF.SelectSpell(spell) end
 end)
 
+RPF.On("PENDED", function (action)
+	jumping, jumpingAt = action, GetTime()
+end)
+
 RPF.On("SECURE_STATE", update)
 RPF.On("VIEW", update)
 
@@ -202,7 +219,7 @@ RPF.On("HIDDEN", function ()
 	RPF.Debounce("back-clear", 0.3, function ()
 		if RPF.IsOpen() then return end
 		wipe(history)
-		current, going, pendingSpell = nil, nil, nil
+		current, going, pendingSpell, jumping = nil, nil, nil, nil
 		update()
 	end)
 end)
