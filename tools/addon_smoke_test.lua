@@ -750,7 +750,7 @@ if DRAGON == "3" then
 		assert(not RetailProfessionsFrame:IsShown(), "our own window opened too")
 		assert(RPF.IsOpen() and RPF.active, "not open")
 		assert(#M.recipes == 2 and #M.unlearned == 1, "recipes: " .. #M.recipes .. ", unlearned " .. #M.unlearned)
-		assert(textShown("Unlearned: Journeyman"), "unlearned group header not shown in DragonUI's window")
+		assert(textShown("^" .. M.bySpell[3914].group .. "$"), "unlearned recipe's group not shown in DragonUI's window")
 		assert(Host.provider.title() == "Tailoring", "title: " .. tostring(Host.provider.title()))
 		assert(provider.frame:IsShown(), "ReagentBankUI doesn't see us while a profession is open")
 		assert((Host.tabRefreshes or 0) > 0 and (Host.headerRefreshes or 0) > 0,
@@ -862,7 +862,7 @@ step("open tailoring", function ()
 	local vest = M.bySpell[2385]
 	assert(vest.yellow == 45 and vest.slot == "INVTYPE_CHEST", "server data not attached")
 	assert(RPF.selected, "nothing selected")
-	assert(textShown("Unlearned: Journeyman"), "unlearned group header missing")
+	assert(textShown("^" .. M.bySpell[3914].group .. "$"), "unlearned recipe's group missing")
 	-- Two profession tabs: Tailoring and Mining (Smelting); Fishing has no window.
 	local tabs = 0
 	for i = 1, 10 do local b = _G["RetailProfessionsTab" .. i] if b and b.__shown then tabs = tabs + 1 end end
@@ -945,74 +945,97 @@ step("search finds reagents too", function ()
 	RPF.filter.text = ""
 end)
 
+-- Rows from a list of our own: learned and unlearned recipes, grouped as a scan would.
+local function withList(recipes, unlearned, fn)
+	local saved = { M.recipes, M.unlearned }
+	M.recipes, M.unlearned = recipes, unlearned or {}
+	M.AssignGroups(M.recipes, M.unlearned)
+	local ok, err = pcall(fn)
+	M.recipes, M.unlearned = saved[1], saved[2]
+	M.AssignGroups(M.recipes, M.unlearned)
+	if not ok then error(err, 0) end
+end
+
+local function listed(rows)
+	local out = {}
+	for _, row in ipairs(rows) do table.insert(out, row.header or row.recipe.name) end
+	return table.concat(out, ", ")
+end
+
+local function learned(name, header, slot, reagents)
+	return { name = name, header = header, slot = slot, learned = true, reagents = reagents or {} }
+end
+
 step("search lists name matches before reagent matches", function ()
 	-- Two groups, the first holding only a recipe made from the bolt: the bolt itself and its
 	-- group come first.
-	local saved = M.headers
-	local bolt, vest = M.bySpell[2963], M.bySpell[2385]
-	local robe = { name = "Linen Robe", spell = 1, reagents = { { id = 2996, n = 2, name = "Bolt of Linen Cloth" } } }
-	M.headers = {
-		{ name = "Cloth", recipes = { robe, vest } },
-		{ name = "Materials", recipes = { bolt } },
-	}
-	local rows = M.Rows({ text = "bolt of linen" }, {})
-	M.headers = saved
-	local seen = {}
-	for _, row in ipairs(rows) do table.insert(seen, row.header or row.recipe.name) end
-	assert(table.concat(seen, ", ") == "Materials, Bolt of Linen Cloth, Cloth, Linen Robe",
-		"search order: " .. table.concat(seen, ", "))
+	local boltOf = { { id = 2996, n = 2, name = "Bolt of Linen Cloth" } }
+	local robe = learned("Linen Robe", "Cloth", "INVTYPE_CHEST", boltOf)
+	local bolt = learned("Bolt of Linen Cloth", "Cloth")
+	local chest = M.SlotName("INVTYPE_CHEST")
+	withList({ robe, bolt }, {}, function ()
+		local got = listed(M.Rows({ text = "bolt of linen" }, {}))
+		assert(got == "Bolts, Bolt of Linen Cloth, " .. chest .. ", Linen Robe", "search order: " .. got)
+		got = listed(M.Rows({}, {}))
+		assert(got == chest .. ", Linen Robe, Bolts, Bolt of Linen Cloth", "unsearched order: " .. got)
+	end)
 
 	-- Inside one group too; without a search the client's order stands.
-	M.headers = { { name = "Cloth", recipes = { robe, bolt } } }
-	rows = M.Rows({ text = "linen cloth" }, {})
-	M.headers = saved
-	assert(rows[2].recipe == bolt and rows[3].recipe == robe, "name match not first in its group")
-	rows = M.Rows({}, {})
-	assert(rows[1].header == "Cloth", "unsearched order changed")
+	local thread = learned("Linen Thread", "Materials", nil, boltOf)
+	local cloth = learned("Linen Cloth Scrap", "Materials")
+	withList({ thread, cloth }, {}, function ()
+		local rows = M.Rows({ text = "linen cloth" }, {})
+		assert(rows[2].recipe == cloth and rows[3].recipe == thread, "name match not first in its group")
+		rows = M.Rows({}, {})
+		assert(rows[2].recipe == thread and rows[3].recipe == cloth, "unsearched order changed")
+	end)
 end)
 
-step("repeated headers are told apart, keyed per profession", function ()
-	local function r(name, slot) return { name = name, slot = slot, reagents = {} } end
-	local out = M.TidyHeaders({
-		{ name = "Cloth", recipes = { r("Linen Vest", "INVTYPE_CHEST") } },
-		{ name = "Bag", recipes = { r("Linen Bag", "INVTYPE_BAG") } },
-		{ name = "Soul Bag", recipes = { r("Soul Pouch", "INVTYPE_BAG") } },
-		{ name = "Quiver", recipes = { r("Light Quiver", "INVTYPE_BAG") } },
-		{ name = "Herb Bag", recipes = { r("Cenarion Herb Bag", "INVTYPE_BAG") } },
-		{ name = "Ammo Pouch", recipes = { r("Small Ammo Pouch", "INVTYPE_BAG") } },
-		{ name = "Cloth", recipes = { r("Bolt of Linen Cloth") } },
-		{ name = "Other", recipes = { r("Frostweave Net") } },
-		{ name = "Other", recipes = { r("Spool") } },
-		{ name = "Misc", recipes = {} }, { name = "Misc", recipes = {} },
-	})
-	local names, keys = {}, {}
-	for _, h in ipairs(out) do table.insert(names, h.name .. "=" .. #h.recipes); keys[h.key] = true end
-	assert(table.concat(names, ", ") == "Cloth=1, Bag=1, Soul Bag=1, Quiver=1, Herb Bag=1, Ammo Pouch=1, "
-		.. "Bolts=1, Nets=1, Other=1, Misc=0, Misc=0", "tidied: " .. table.concat(names, ", "))
-	assert(keys["h:197:Cloth"] and keys["h:197:Bolts"] and keys["h:197:Misc"] and keys["h:197:Misc#2"],
-		"keys not per profession or not unique")
-	assert(out[7].recipes[1].header == "Bolts" and out[7].recipes[1].headerKey == "h:197:Bolts",
-		"a renamed header's recipe kept its old name")
-end)
-
-step("leatherworking's drums get their own group, the rest join the other Other", function ()
-	local function r(name, slot) return { name = name, slot = slot, reagents = {} } end
-	local out = M.TidyHeaders({
-		{ name = "Other", recipes = { r("Drums of Battle"), r("Comfortable Insoles"), r("Greater Drums of Speed"),
-			r("Heavy Leather Ball"), r("Drums of the Wild") } },
-		{ name = "Leather", recipes = { r("Cured Heavy Hide") } },
-		{ name = "Other", recipes = { r("Leather Hat") } },
-	})
-	local names = {}
-	for _, h in ipairs(out) do
-		local list = {}
-		for _, x in ipairs(h.recipes) do table.insert(list, x.name) end
-		table.insert(names, h.name .. ": " .. table.concat(list, "/"))
+step("worn by slot, the rest by category, unlearned below, lowest skill first", function ()
+	local function unlearned(name, skill, slot, item)
+		return { name = name, reqSkill = skill, slot = slot, item = item, learned = false, reagents = {} }
 	end
-	assert(table.concat(names, ", ") == "Drums: Drums of Battle/Greater Drums of Speed/Drums of the Wild, "
-		.. "Leather: Cured Heavy Hide, Other: Leather Hat/Comfortable Insoles/Heavy Leather Ball",
-		"drums: " .. table.concat(names, ", "))
-	assert(out[3].recipes[2].header == "Other" and out[3].recipes[2].headerKey == "h:197:Other", "a moved recipe's header")
+	-- 90001 is a bolt the client knows; 90002 hasn't arrived.
+	local getInfo, arrived = GetItemInfo, false
+	GetItemInfo = function (id)
+		if id == 90001 then return "Bolt of Silk", "", 1, 1, 1, "Trade Goods", "Cloth", 20, "" end
+		if id == 90002 then
+			if arrived then return "Thick Hide", "", 1, 1, 1, "Trade Goods", "Leather", 20, "" end
+			return nil
+		end
+		return getInfo(id)
+	end
+	local head, chest = M.SlotName("INVTYPE_HEAD"), M.SlotName("INVTYPE_CHEST")
+	local list = {
+		learned("Linen Vest", "Cloth", "INVTYPE_CHEST"), learned("Bolt of Linen Cloth", "Cloth"),
+		learned("Linen Bag", "Bag", "INVTYPE_BAG"), learned("Soul Pouch", "Soul Bag", "INVTYPE_BAG"),
+		learned("Frostweave Net", "Other"), learned("Spool", "Other"), learned("Drums of Battle", "Other"),
+		learned("Linen Cap", "Cloth", "INVTYPE_HEAD"),
+	}
+	local later = { unlearned("Hat", 100, "INVTYPE_HEAD"), unlearned("Hide", 110, nil, 90002),
+		unlearned("Bolt of Silk", 125, nil, 90001), unlearned("Far Hat", 150, "INVTYPE_HEAD") }
+	local savedRank, savedBase = M.rank, M.baseRank
+	M.rank, M.baseRank = 100, 100
+	local ok, err = pcall(withList, list, later, function ()
+		local got = listed(M.Rows({ unlearned = true }, {}))
+		local want = head .. ", Linen Cap, Hat, Far Hat, " .. chest .. ", Linen Vest, Bolts, Bolt of Linen Cloth, "
+			.. "Bolt of Silk, Bag, Linen Bag, Soul Bag, Soul Pouch, Nets, Frostweave Net, Drums, Drums of Battle, "
+			.. "Other, Spool, Hide"
+		assert(got == want, "groups: " .. got)
+		assert(M.Rows({}, {})[1].key == "g:197:" .. head, "group keys not per profession")
+		got = listed(M.Rows({ unlearned = true, learnableOnly = true, group = head }, {}))
+		assert(got == head .. ", Linen Cap, Hat", "learnable now: " .. got)
+		got = listed(M.Rows({ unlearned = true, learnAhead = true, group = "Other" }, {}))
+		assert(got == "Other, Spool, Hide", "20 ahead: " .. got)
+		-- The hide's item arrives: it goes where its subclass says.
+		assert(not M.Regroup(), "regrouped with nothing new")
+		arrived = true
+		assert(M.Regroup(), "not regrouped once the item came")
+		got = listed(M.Rows({ unlearned = true, group = "Cured Leather" }, {}))
+		assert(got == "Cured Leather, Hide", "arrived: " .. got)
+	end)
+	GetItemInfo, M.rank, M.baseRank = getInfo, savedRank, savedBase
+	if not ok then error(err, 0) end
 end)
 
 step("have materials counts the reagent bank", function ()
@@ -1027,13 +1050,13 @@ step("have materials counts the reagent bank", function ()
 	RPF.Rebuild(true)
 end)
 
-step("slot filter", function ()
-	RPF.filter.slot = "INVTYPE_CHEST"
+step("group filter", function ()
+	RPF.filter.group, RPF.filter.groupSkill = M.SlotName("INVTYPE_CHEST"), M.skill
 	RPF.Rebuild(true)
 	local count = 0
 	for _, row in ipairs(RPF.list.rows) do if row.recipe then count = count + 1 end end
-	assert(count == 1, "slot filter rows: " .. count)
-	RPF.filter.slot = nil
+	assert(count == 1, "group filter rows: " .. count)
+	RPF.filter.group = nil
 	RPF.Rebuild(true)
 	EasyMenu(nil) -- reset
 	RetailProfessionsFilterMenu = RetailProfessionsFilterMenu
@@ -1605,14 +1628,14 @@ step("enchants filter by the slot they go on", function ()
 	local slot = M.bySpell[2963].slot
 	assert(M.SlotName(slot) == "Weapon", "any-weapon slot: " .. tostring(slot))
 	local present = false
-	for _, s in ipairs(M.SlotsPresent()) do if s == slot then present = true end end
-	assert(present, "the filter menu doesn't offer the weapon slot")
-	RPF.filter.slot = slot
+	for _, g in ipairs(M.Groups({})) do if g.name == M.SlotName(slot) then present = true end end
+	assert(present, "no group for the weapon slot")
+	RPF.filter.group, RPF.filter.groupSkill = M.SlotName(slot), M.skill
 	RPF.Rebuild(true)
 	local count = 0
 	for _, row in ipairs(RPF.list.rows) do if row.recipe then count = count + 1 end end
-	assert(count == 1, "enchant slot filter rows: " .. count)
-	RPF.filter.slot = nil
+	assert(count == 1, "enchant group filter rows: " .. count)
+	RPF.filter.group = nil
 	info.targetsItem, info.invType = false, 0
 	GetTradeSkillInfo, GetTradeSkillItemLink = oldInfo, oldLink
 	RPF.Rebuild()

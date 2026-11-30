@@ -1,10 +1,10 @@
-# Retail Professions 1.26.4
+# Retail Professions 1.27.0
 
 <div align="center">
   
 ![Interface Version](https://img.shields.io/badge/Interface-30300-blue)
 ![WoW Version](https://img.shields.io/badge/WoW-3.3.5a-orange)
-[![Version](https://img.shields.io/badge/Version-1.26.4-green)](https://github.com/EvilTactician/wow-mod-retail-professions)
+[![Version](https://img.shields.io/badge/Version-1.27.0-green)](https://github.com/EvilTactician/wow-mod-retail-professions)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
 </div>
@@ -45,18 +45,23 @@ crafting speed**, earned by skill.
 - **Search** (the box at the top of the list) matches recipe names and **reagents** ("silk" finds
   everything made from silk); recipes found by name come first, then the ones that use it. Hover
   the box for a reminder.
-- **Filters**: Have materials, Has skill-up, Slot (head, chest, weapon ...; for enchants, the
-  slot they go on), Show unlearned recipes, Only ones I can learn now, Count the reagent bank, plus expand / collapse all.
-- Recipes sit under gold category bars that fold. Each has a **skill-up chevron** in its colour
+- **Filters**: Have materials, Has skill-up, Group (any one of the list's groups: a slot or a
+  category), Show unlearned recipes with Only ones I can learn now or Also ones up to 20 skill
+  points ahead, Count the reagent bank, plus expand / collapse all.
+- Recipes sit under gold group bars that fold. What's worn is grouped by **slot**, in character
+  sheet order (Head, Neck, Shoulder ...), and enchants by the slot they go on; the rest keep the
+  profession's own categories, with Other last. Bags, profession bags, quivers and ammo pouches
+  keep their own categories, so the special bags can be folded away apart from the ordinary ones.
+  Each recipe has a **skill-up chevron** in its colour
   (orange = sure, yellow = likely, green = unlikely, none = no more skill-ups) and how many you
   can make in brackets, with what the reagent bank adds in blue: `Copper Bracers [3+2]`.
 - Categories the game names alike are told apart: Tailoring's bolts sit under **Bolts** and its
   nets under **Nets**, Leatherworking's cured leather under **Cured Leather** and its drums under
-  **Drums** (its other odds and ends join the other **Other**), each folding apart
-  from the category it shared a name with. What's folded is remembered per profession.
+  **Drums**. What's folded is remembered per profession.
 - **Favorites**: the star beside a recipe's name puts it in a Favorites group at the top.
-- **Unlearned recipes**, greyed, grouped by skill tier (Journeyman, Expert ...) with the skill
-  they need.
+- **Unlearned recipes**, greyed, sit in their group below the ones you know, lowest skill first,
+  with the skill they need. (Grouping by slot and unlearned recipes in their groups: an idea of
+  NethanosGit's.)
 
 **The recipe**
 - A round icon, the name, a favorite star and what it **requires** (tools, a forge, a fire; red
