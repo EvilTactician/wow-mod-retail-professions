@@ -2580,6 +2580,30 @@ step("gear: a realm without it hides the slots again", function ()
 	assert(M.PerksOf(M.bySpell[2963]).multicraft == 25, "gear still counted in the perk odds")
 end)
 
+step("Back walks the recipes you looked at", function ()
+	-- DragonUI's square art isn't here: a plain button stands in.
+	local square, made = RPF.CreateSquareButton, nil
+	RPF.CreateSquareButton = function (parent)
+		made = CreateFrame("Button", nil, parent)
+		made.icon = made:CreateTexture()
+		return made
+	end
+	local holder = RPF.BackHolder(RPF.frame)
+	RPF.CreateSquareButton = square
+	assert(RPF.IsOpen(), "the window isn't open")
+	RPF.Select(M.bySpell[2963])
+	RPF.Select(M.bySpell[2385])
+	RPF.Select(M.bySpell[3914])
+	assert(holder.__shown, "no Back after moving on")
+	made.__scripts.OnClick()
+	assert(RPF.selected.spell == 2385, "Back went to " .. tostring(RPF.selected.spell))
+	made.__scripts.OnClick()
+	assert(RPF.selected.spell == 2963, "a second Back went to " .. tostring(RPF.selected.spell))
+	RPF.Select(M.bySpell[3914])
+	made.__scripts.OnClick()
+	assert(RPF.selected.spell == 2963, "Back after moving on went to " .. tostring(RPF.selected.spell))
+end)
+
 step("closing the window closes the trade skill", function ()
 	local before = closedTradeSkill
 	RPF.enchantTarget = { id = 2589, bag = 0, slot = 1 }

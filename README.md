@@ -1,10 +1,10 @@
-# Retail Professions 1.25.9
+# Retail Professions 1.26.3
 
 <div align="center">
   
 ![Interface Version](https://img.shields.io/badge/Interface-30300-blue)
 ![WoW Version](https://img.shields.io/badge/WoW-3.3.5a-orange)
-[![Version](https://img.shields.io/badge/Version-1.25.9-green)](https://github.com/EvilTactician/wow-mod-retail-professions)
+[![Version](https://img.shields.io/badge/Version-1.26.3-green)](https://github.com/EvilTactician/wow-mod-retail-professions)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
 </div>
@@ -37,6 +37,7 @@ crafting speed**, earned by skill.
 ## What players get
 
 **The profession window**
+- **Back** (with DragonUI 3.2.24+ hosting the window): a button left of the skill bar takes you to the recipe you were on before, in any of your professions, or to the herb or ore in Milling or Prospecting; each press goes one further back. It shows once you've moved on from a recipe, and the history ends when the window closes. Going back to another profession opens it, so that part waits until you're out of combat. Without DragonUI there's no Back.
 - **Profession tabs** down the right edge, like the spellbook: switch between your professions without the spellbook. With ArchaeologyUI loaded, Archaeology has one too; it opens the research view as a page of this window (races in the list column, the project on the card, your skill on the bar), as DragonUI's window does, the profession staying open behind it. An ArchaeologyUI older than 0.4.0 opens its own research window in place of this one.
 - The profession's **portrait**, a **skill bar** across the window ("Blacksmithing 24/75", with a bonus
   from equipment, racials or a lure in green as the Skills tab writes it: "300 (+15)/300"; hover
