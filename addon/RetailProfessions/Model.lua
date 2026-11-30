@@ -350,11 +350,90 @@ function M.Scan()
 		end
 	end
 
+	headers = M.TidyHeaders(headers)
+
 	M.recipes, M.bySpell, M.headers, M.unlearned = recipes, bySpell, headers, unlearned
 	M.hasServerData = list ~= nil
 	scanning = false
 	if not M.linked then RPF.Fire("SCANNED") end
 	return true
+end
+
+-- The client's headers are item subclasses, so some repeat (Tailoring's cloth armour and its
+-- bolts are both "Cloth"). Once per scan, a repeated name takes a name of its own where we can
+-- tell which is which, and every header gets a key of its own, per profession, for its
+-- collapsed state.
+
+local function anySlot(h)
+	for _, r in ipairs(h.recipes) do if r.slot then return true end end
+	return false
+end
+
+local function unworn(h) return not anySlot(h) end
+
+-- name = { { new name, header = which repeat takes it } or { new name, recipe = what belongs } }.
+-- A recipe rule goes to the repeat where most recipes belong, and moves the ones that don't
+-- to the repeat that keeps the name.
+local RENAMED = {
+	Cloth = { { "Bolts", header = unworn } },
+	Leather = { { "Cured Leather", header = unworn } },
+	Other = {
+		{ "Nets", recipe = function (r) return r.name:find(" Net$") end },
+		{ "Drums", recipe = function (r) return r.name:find("Drums") end },
+	},
+}
+
+local function takes(rule, h)
+	if rule.header then return rule.header(h) end
+	local n = 0
+	for _, r in ipairs(h.recipes) do if rule.recipe(r) then n = n + 1 end end
+	return n * 2 > #h.recipes
+end
+
+-- The open profession, for the collapsed-state keys.
+function M.KeyPrefix()
+	return tostring(M.skill or M.skillName or "") .. ":"
+end
+
+function M.TidyHeaders(headers)
+	local byName = {}
+	for _, h in ipairs(headers) do
+		byName[h.name] = byName[h.name] or {}
+		table.insert(byName[h.name], h)
+	end
+	for name, same in pairs(byName) do
+		for _, rule in ipairs(RENAMED[name] or {}) do
+			-- Only between repeats still named alike, and while one of them keeps the name.
+			local alike, taking, keeping = {}, {}, nil
+			for _, h in ipairs(same) do if h.name == name then table.insert(alike, h) end end
+			for _, h in ipairs(alike) do
+				if takes(rule, h) then table.insert(taking, h) else keeping = keeping or h end
+			end
+			if #alike > 1 and #taking > 0 and keeping then
+				for _, h in ipairs(taking) do
+					h.name = rule[1]
+					if rule.recipe then
+						local stay = {}
+						for _, r in ipairs(h.recipes) do
+							table.insert(rule.recipe(r) and stay or keeping.recipes, r)
+						end
+						h.recipes = stay
+					end
+				end
+			end
+		end
+	end
+
+	local seen = {}
+	local prefix = M.KeyPrefix()
+	for _, h in ipairs(headers) do
+		local key = "h:" .. prefix .. h.name
+		seen[key] = (seen[key] or 0) + 1
+		if seen[key] > 1 then key = key .. "#" .. seen[key] end
+		h.key = key
+		for _, r in ipairs(h.recipes) do r.header, r.headerKey = h.name, key end
+	end
+	return headers
 end
 
 -- The client's list no longer matches what we read: clear the filters again (once a second at
@@ -468,11 +547,11 @@ function M.Rows(state, collapsed)
 		local favorites = {}
 		for _, r in ipairs(M.recipes) do if state.favorites[r.spell] then table.insert(favorites, r) end end
 		for _, r in ipairs(M.unlearned) do if state.favorites[r.spell] then table.insert(favorites, r) end end
-		addGroup(FAVORITES or "Favorites", "fav", favorites)
+		addGroup(FAVORITES or "Favorites", "fav:" .. M.KeyPrefix(), favorites)
 	end
 
 	for _, h in ipairs(M.headers) do
-		addGroup(h.name, "h:" .. h.name, h.recipes)
+		addGroup(h.name, h.key or ("h:" .. M.KeyPrefix() .. h.name), h.recipes)
 	end
 
 	if state.unlearned and #M.unlearned > 0 then
@@ -494,7 +573,7 @@ function M.Rows(state, collapsed)
 		table.sort(order)
 		for _, low in ipairs(order) do
 			local t = tiers[low]
-			addGroup("Unlearned: " .. t.title, "u:" .. low, t.list, string.format("%d-%d", math.max(1, low), low + 75))
+			addGroup("Unlearned: " .. t.title, "u:" .. M.KeyPrefix() .. low, t.list, string.format("%d-%d", math.max(1, low), low + 75))
 		end
 	end
 

@@ -971,6 +971,50 @@ step("search lists name matches before reagent matches", function ()
 	assert(rows[1].header == "Cloth", "unsearched order changed")
 end)
 
+step("repeated headers are told apart, keyed per profession", function ()
+	local function r(name, slot) return { name = name, slot = slot, reagents = {} } end
+	local out = M.TidyHeaders({
+		{ name = "Cloth", recipes = { r("Linen Vest", "INVTYPE_CHEST") } },
+		{ name = "Bag", recipes = { r("Linen Bag", "INVTYPE_BAG") } },
+		{ name = "Soul Bag", recipes = { r("Soul Pouch", "INVTYPE_BAG") } },
+		{ name = "Quiver", recipes = { r("Light Quiver", "INVTYPE_BAG") } },
+		{ name = "Herb Bag", recipes = { r("Cenarion Herb Bag", "INVTYPE_BAG") } },
+		{ name = "Ammo Pouch", recipes = { r("Small Ammo Pouch", "INVTYPE_BAG") } },
+		{ name = "Cloth", recipes = { r("Bolt of Linen Cloth") } },
+		{ name = "Other", recipes = { r("Frostweave Net") } },
+		{ name = "Other", recipes = { r("Spool") } },
+		{ name = "Misc", recipes = {} }, { name = "Misc", recipes = {} },
+	})
+	local names, keys = {}, {}
+	for _, h in ipairs(out) do table.insert(names, h.name .. "=" .. #h.recipes); keys[h.key] = true end
+	assert(table.concat(names, ", ") == "Cloth=1, Bag=1, Soul Bag=1, Quiver=1, Herb Bag=1, Ammo Pouch=1, "
+		.. "Bolts=1, Nets=1, Other=1, Misc=0, Misc=0", "tidied: " .. table.concat(names, ", "))
+	assert(keys["h:197:Cloth"] and keys["h:197:Bolts"] and keys["h:197:Misc"] and keys["h:197:Misc#2"],
+		"keys not per profession or not unique")
+	assert(out[7].recipes[1].header == "Bolts" and out[7].recipes[1].headerKey == "h:197:Bolts",
+		"a renamed header's recipe kept its old name")
+end)
+
+step("leatherworking's drums get their own group, the rest join the other Other", function ()
+	local function r(name, slot) return { name = name, slot = slot, reagents = {} } end
+	local out = M.TidyHeaders({
+		{ name = "Other", recipes = { r("Drums of Battle"), r("Comfortable Insoles"), r("Greater Drums of Speed"),
+			r("Heavy Leather Ball"), r("Drums of the Wild") } },
+		{ name = "Leather", recipes = { r("Cured Heavy Hide") } },
+		{ name = "Other", recipes = { r("Leather Hat") } },
+	})
+	local names = {}
+	for _, h in ipairs(out) do
+		local list = {}
+		for _, x in ipairs(h.recipes) do table.insert(list, x.name) end
+		table.insert(names, h.name .. ": " .. table.concat(list, "/"))
+	end
+	assert(table.concat(names, ", ") == "Drums: Drums of Battle/Greater Drums of Speed/Drums of the Wild, "
+		.. "Leather: Cured Heavy Hide, Other: Leather Hat/Comfortable Insoles/Heavy Leather Ball",
+		"drums: " .. table.concat(names, ", "))
+	assert(out[3].recipes[2].header == "Other" and out[3].recipes[2].headerKey == "h:197:Other", "a moved recipe's header")
+end)
+
 step("have materials counts the reagent bank", function ()
 	RPF.filter.haveMats = true
 	RPF.Rebuild(true)
