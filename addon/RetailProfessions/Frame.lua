@@ -111,10 +111,13 @@ linkButton:SetScript("OnLeave", function () GameTooltip:Hide() end)
 local logButton
 if art then
 	logButton = RPF.CreateSquareButton(header, 23)
-	-- Inside the square's dark face, as the chat link's bubble.
-	logButton.icon:SetSize(15, 15)
 	logButton.icon:SetTexture("Interface\\Icons\\INV_Misc_Note_01")
 	logButton.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	-- Pinned inside the square's dark face (4.1 to 18.9 across, 4.1 to 18.3 down of 23: the
+	-- art's bottom edge is shadow), by its corners so nothing can size it past the edge.
+	logButton.icon:ClearAllPoints()
+	logButton.icon:SetPoint("TOPLEFT", logButton, "TOPLEFT", 4.5, -4.25)
+	logButton.icon:SetPoint("BOTTOMRIGHT", logButton, "BOTTOMRIGHT", -4.5, 4.75)
 else
 	logButton = CreateFrame("Button", nil, header)
 	logButton:SetSize(22, 22)
