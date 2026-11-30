@@ -61,7 +61,7 @@ crafting speed**, earned by skill.
 - **Favorites**: the star beside a recipe's name puts it in a Favorites group at the top.
 - **Unlearned recipes**, greyed, sit in their group below the ones you know, lowest skill first,
   with the skill they need. (Grouping by slot and unlearned recipes in their groups: an idea of
-  NethanosGit's.)
+  [NethanosGit](https://github.com/NethanosGit/)'s.)
 
 **The recipe**
 - A round icon, the name, a favorite star and what it **requires** (tools, a forge, a fire; red
