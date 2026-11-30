@@ -1199,7 +1199,7 @@ function RPF.SelectSpell(spell)
 	-- Recipes, not herbs or ore.
 	RPF.Refine.SetView(nil)
 	if not r.learned then RetailProfessionsDB.showUnlearned = true end
-	RetailProfessionsCharDB.collapsed["h:" .. (r.header or "")] = nil
+	RetailProfessionsCharDB.collapsed[r.headerKey or ("h:" .. (r.header or ""))] = nil
 	RPF.filter.text = ""
 	search:SetText("")
 	Rebuild(true)

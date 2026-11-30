@@ -350,11 +350,88 @@ function M.Scan()
 		end
 	end
 
+	headers = M.TidyHeaders(headers)
+
 	M.recipes, M.bySpell, M.headers, M.unlearned = recipes, bySpell, headers, unlearned
 	M.hasServerData = list ~= nil
 	scanning = false
 	if not M.linked then RPF.Fire("SCANNED") end
 	return true
+end
+
+-- The client's headers are item subclasses, so some repeat (Tailoring's cloth armour and its
+-- bolts are both "Cloth") and bags come one header per kind. Once per scan: a repeated name
+-- whose recipes make nothing wearable takes a name of its own, the special bags share one
+-- group (ordinary bags keep theirs, so they can be hidden apart) and so do quivers and ammo
+-- pouches. Every header gets a key of its own for its collapsed state.
+local RENAMED = { Cloth = "Bolts", Leather = "Cured Leather" }
+local PROFESSION_BAGS, QUIVERS = "Profession Bags", "Quivers & Ammo Pouches"
+
+-- Every recipe whose slot is known has this one, and at least one is known.
+local function allSlot(h, slot)
+	local any = false
+	for _, r in ipairs(h.recipes) do
+		if r.slot then
+			if r.slot ~= slot then return false end
+			any = true
+		end
+	end
+	return any
+end
+
+local function anySlot(h)
+	for _, r in ipairs(h.recipes) do if r.slot then return true end end
+	return false
+end
+
+function M.TidyHeaders(headers)
+	-- The ordinary bags' subclass, as the client names it.
+	local ordinaryBag = (GetAuctionItemSubClasses and GetAuctionItemSubClasses(3)) or "Bag"
+
+	local byName = {}
+	for _, h in ipairs(headers) do
+		byName[h.name] = byName[h.name] or {}
+		table.insert(byName[h.name], h)
+	end
+	for name, same in pairs(byName) do
+		if #same > 1 and RENAMED[name] then
+			local worn = false
+			for _, h in ipairs(same) do if anySlot(h) then worn = true end end
+			if worn then
+				for _, h in ipairs(same) do
+					if not anySlot(h) then h.name = RENAMED[name] end
+				end
+			end
+		end
+	end
+
+	local out, merged, seen = {}, {}, {}
+	for _, h in ipairs(headers) do
+		local into
+		if h.name ~= ordinaryBag and allSlot(h, "INVTYPE_BAG") then
+			into = PROFESSION_BAGS
+		elseif allSlot(h, "INVTYPE_QUIVER") then
+			into = QUIVERS
+		end
+		if into then
+			if not merged[into] then
+				merged[into] = { name = into, recipes = {} }
+				table.insert(out, merged[into])
+			end
+			for _, r in ipairs(h.recipes) do table.insert(merged[into].recipes, r) end
+		else
+			table.insert(out, h)
+		end
+	end
+
+	for _, h in ipairs(out) do
+		local key = "h:" .. h.name
+		seen[key] = (seen[key] or 0) + 1
+		if seen[key] > 1 then key = key .. "#" .. seen[key] end
+		h.key = key
+		for _, r in ipairs(h.recipes) do r.header, r.headerKey = h.name, key end
+	end
+	return out
 end
 
 -- The client's list no longer matches what we read: clear the filters again (once a second at
@@ -472,7 +549,7 @@ function M.Rows(state, collapsed)
 	end
 
 	for _, h in ipairs(M.headers) do
-		addGroup(h.name, "h:" .. h.name, h.recipes)
+		addGroup(h.name, h.key or ("h:" .. h.name), h.recipes)
 	end
 
 	if state.unlearned and #M.unlearned > 0 then
