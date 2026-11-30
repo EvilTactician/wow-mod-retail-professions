@@ -698,6 +698,7 @@ local function todoFor(add, known)
 
 	-- Recipes a trainer would teach you now: by what your faction's trainers ask, skill and level
 	-- (not a book's or a quest's easier way). Older servers don't say; then the recipe's own skill.
+	-- Trainers go by the skill without equipment and the like, as the recipe card does.
 	local learnable = {}
 	local level = UnitLevel("player") or 0
 	for _, r in ipairs(unlearnedOf(skill)) do
@@ -707,7 +708,7 @@ local function todoFor(add, known)
 		elseif need == 0 then
 			need = nil
 		end
-		if need and need <= rank and (not RPF.skillCap or need <= RPF.skillCap) and (r.trainLevel or 0) <= level then
+		if need and need <= known.baseRank and (not RPF.skillCap or need <= RPF.skillCap) and (r.trainLevel or 0) <= level then
 			table.insert(learnable, r)
 		end
 	end
@@ -727,7 +728,7 @@ local function todoFor(add, known)
 	-- What to craft for the next skill point: the leveling guide's recipe when it has one here,
 	-- else the likeliest skill-up you know. Until the guide's recipe is learned, both show.
 	if known.baseRank < maxRank then
-		-- The core rolls skill-ups on the skill without bonuses; trainers count them.
+		-- The core rolls skill-ups on the skill without bonuses.
 		local g = guideFor(skill, known.baseRank)
 		local guided = g and g.recipe
 		local best = not (guided and guided.learned) and bestSkillUp(recipes, known.baseRank)
