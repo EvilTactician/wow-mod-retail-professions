@@ -2602,6 +2602,13 @@ step("Back walks the recipes you looked at", function ()
 	RPF.Select(M.bySpell[3914])
 	made.__scripts.OnClick()
 	assert(RPF.selected.spell == 2963, "Back after moving on went to " .. tostring(RPF.selected.spell))
+	-- A jump (a reagent made in another profession) lands on that profession's last recipe on
+	-- its way: that's no step.
+	RPF.Fire("PENDED", { skill = M.skill, spell = 3914 })
+	RPF.Select(M.bySpell[2385])
+	RPF.Select(M.bySpell[3914])
+	made.__scripts.OnClick()
+	assert(RPF.selected.spell == 2963, "Back after a jump went to " .. tostring(RPF.selected.spell))
 end)
 
 step("closing the window closes the trade skill", function ()

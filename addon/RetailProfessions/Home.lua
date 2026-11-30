@@ -1581,6 +1581,8 @@ local pending
 function H.Pend(action)
 	pending = { action = action, at = GetTime() }
 	if action.code then R.Pend(action.code, action.item) end
+	-- Back (Back.lua) takes where it lands as the step, not the profession's last recipe on the way.
+	RPF.Fire("PENDED", action)
 end
 
 RPF.On("SHOW", function ()
