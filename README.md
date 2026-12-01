@@ -27,10 +27,10 @@ crafting speed**, earned by skill.
 <summary>Click to see more screenshots.</summary>
   <img width="1142" height="952" alt="image" src="https://github.com/user-attachments/assets/b040da48-0377-4613-b7e7-573abb3a14c3" />
   <img width="1138" height="949" alt="image" src="https://github.com/user-attachments/assets/27f5f90a-bc5d-4b58-b9cd-34b51d886c8c" />
-  <img width="1141" height="950" alt="image" src="https://github.com/user-attachments/assets/5132069e-5000-4b23-abd3-d5ec44e4d7ed" />
-  <img width="1141" height="951" alt="image" src="https://github.com/user-attachments/assets/996b8014-f946-4dfb-b4ad-10ad18d2e41a" />
-  <img width="1142" height="953" alt="image" src="https://github.com/user-attachments/assets/96094503-ba76-4491-b85d-cf2816360d37" />
-  <img width="1140" height="951" alt="image" src="https://github.com/user-attachments/assets/aa16f0c4-8165-4785-ba9e-42336a5e5c4e" />
+  <img width="1136" height="948" alt="image" src="https://github.com/user-attachments/assets/f99dd848-1411-452b-bb55-79dc67535c3c" />
+  <img width="1137" height="946" alt="image" src="https://github.com/user-attachments/assets/97ed78b0-b5f7-4095-9c37-35066cb3fbf4" />
+  <img width="1139" height="946" alt="image" src="https://github.com/user-attachments/assets/86440a33-fa85-4a0c-b897-a18a2b6a308a" />
+  <img width="1138" height="948" alt="image" src="https://github.com/user-attachments/assets/ce8c8b9c-9f48-438d-a3d1-d32bb00e9239" />
   <img width="735" height="598" alt="image" src="https://github.com/user-attachments/assets/e40a9741-fe22-45fb-aa7f-dbc88ce2e9aa" />
 </details>
 
