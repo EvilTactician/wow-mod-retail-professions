@@ -622,6 +622,8 @@ local function onHello(fields)
 		herbalism.open = 952000
 		herbalism.openName = GetSpellInfo(952000)
 		herbalism.openTexture = select(3, GetSpellInfo(952000)) or herbalism.texture
+		-- Splices give no skill points: Herbalism still levels only by gathering.
+		herbalism.noSkillUps = true
 	end
 	RPF.Fire("READY")
 end

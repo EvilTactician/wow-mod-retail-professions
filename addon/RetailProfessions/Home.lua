@@ -727,7 +727,8 @@ local function todoFor(add, known)
 
 	-- What to craft for the next skill point: the leveling guide's recipe when it has one here,
 	-- else the likeliest skill-up you know. Until the guide's recipe is learned, both show.
-	if known.baseRank < maxRank then
+	-- Not for Seed Splicing: its recipes give no Herbalism points.
+	if known.baseRank < maxRank and not p.noSkillUps then
 		-- The core rolls skill-ups on the skill without bonuses.
 		local g = guideFor(skill, known.baseRank)
 		local guided = g and g.recipe
