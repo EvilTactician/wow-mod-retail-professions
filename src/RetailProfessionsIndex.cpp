@@ -1354,7 +1354,8 @@ namespace RetailProfessions::Index
                 auto itr = sData.recipes.find(d.spell);
                 if (itr == sData.recipes.end() || d.chance <= 0.0f)
                     continue;
-                itr->second.discoveries.push_back({ d.fromSpell, 1, uint32(d.chance * 100.0f + 0.5f) });
+                // The recipe's own skill (its herb's Herbalism): what the window sorts, gates and says it needs by
+                itr->second.discoveries.push_back({ d.fromSpell, std::max<uint32>(1, itr->second.reqSkill), uint32(d.chance * 100.0f + 0.5f) });
             }
 #endif
         }

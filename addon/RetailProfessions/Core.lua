@@ -616,6 +616,13 @@ local function onHello(fields)
 	end
 	-- mod-guild-garden: the Grafting Knife's chance to save a splice's Garden Sap.
 	RPF.gardenSapSave = bit.band(RPF.flags, RPF.HELLO_GARDEN) ~= 0 and (tonumber(fields[15]) or 0) or 0
+	-- With the guild garden, Herbalism's window is Seed Splicing (952000): its tab opens that.
+	local herbalism = RPF.Profession(182)
+	if herbalism and bit.band(RPF.flags, RPF.HELLO_GARDEN) ~= 0 then
+		herbalism.open = 952000
+		herbalism.openName = GetSpellInfo(952000)
+		herbalism.openTexture = select(3, GetSpellInfo(952000)) or herbalism.texture
+	end
 	RPF.Fire("READY")
 end
 

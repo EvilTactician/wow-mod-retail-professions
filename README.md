@@ -1,10 +1,10 @@
-# Retail Professions 1.28.0
+# Retail Professions 1.28.1
 
 <div align="center">
   
 ![Interface Version](https://img.shields.io/badge/Interface-30300-blue)
 ![WoW Version](https://img.shields.io/badge/WoW-3.3.5a-orange)
-[![Version](https://img.shields.io/badge/Version-1.28.0-green)](https://github.com/EvilTactician/wow-mod-retail-professions)
+[![Version](https://img.shields.io/badge/Version-1.28.1-green)](https://github.com/EvilTactician/wow-mod-retail-professions)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
 </div>
@@ -352,8 +352,8 @@ crafting speed**, earned by skill.
 ## Guild garden
 
 With [mod-guild-garden](https://github.com/EvilTactician/mod-guild-garden) built in (nothing changes without it):
-- **Seed Splicing** recipes are listed in the Herbalism window like any profession's: the ones you haven't learned yet show greyed, with where they come from: the Guild Botanist for the first, and for the rest the recipes whose splicing can discover them ("Discovery while making Mageroyal Seeds at skill 1 (15%)").
-- A **Gardening** card in the Equipment tab, for anyone with Herbalism: a slot each for the Guild Watering Can, Pruning Shears and the Grafting Knife. Tools there count for the garden as they would in the bags (the can keeps its charges; watering is then done from the plot menu), and the card says what they add ("Seed chance +15%, Sap saved 15%").
+- **Seed Splicing** recipes are listed in the Herbalism window like any profession's: the ones you haven't learned yet show greyed, with where they come from: the Guild Botanist for the first, and for the rest the recipes whose splicing can discover them ("Discovery while making Splice: Mageroyal at skill 70 (15%)"), sorted and gated by progression by their herb's Herbalism skill. Herbalism gets a tab for Seed Splicing.
+- A **Gardening** card in the Equipment tab, for anyone with Herbalism: a slot each for the Guild Watering Can, Pruning Shears and the Grafting Knife. Tools there count for the garden as they would in the bags (the can keeps its charges; watering is then done from the plot menu), the can's charges show in its tooltip, and a slot's tooltip says what the tools add ("Seed chance +15%, Sap saved 15%").
 - A splicing recipe shows the Grafting Knife's chance to save its Garden Sap ("Sap saved 15%"), and a saved Sap is reported as Resourcefulness is, in the window and the proc log.
 
 ## Individual progression

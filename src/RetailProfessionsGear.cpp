@@ -54,7 +54,7 @@
  *
  * Messages (see RetailProfessions.cpp for the wire format):
  *   GC:<req>                         -> GCD:<req>:<rows>..., GCE:<req>:<count>   the gear items
- *   G:<req>                          -> GD:<req>:<rows>..., GE:<req>:<count>     what is slotted (skill,slot,entry,guid,count)
+ *   G:<req>                          -> GD:<req>:<rows>..., GE:<req>:<count>     what is slotted (skill,slot,entry,guid,count,charges)
  *   GQ:<req>:<bag>:<slot>:<skill>:<s> -> GQ:<req>:ok:<skill>:<s>                 slot an item from the bags
  *   GU:<req>:<skill>:<s>             -> GU:<req>:ok                             take one off
  *   GT:<req>:<skill>                 -> GTD:<req>:<rows>..., GTE:<req>:<count>   recipe tools
@@ -574,7 +574,8 @@ namespace RetailProfessions::Gear
                 for (auto const& [skill, slots] : data->skills)
                     for (uint8 slot = 0; slot < MAX_SLOTS; ++slot)
                         if (Item const* item = slots[slot])
-                            rows.push_back(Acore::StringFormat("{},{},{},{},{}", skill, slot, item->GetEntry(), item->GetGUID().GetCounter(), item->GetCount()));
+                            rows.push_back(Acore::StringFormat("{},{},{},{},{},{}", skill, slot, item->GetEntry(), item->GetGUID().GetCounter(), item->GetCount(),
+                                std::max<int32>(0, item->GetSpellCharges(0))));
             SendRows(player, "GD:" + req, rows);
             Send(player, Acore::StringFormat("GE:{}:{}", req, rows.size()));
         }
@@ -1909,6 +1910,7 @@ namespace RetailProfessionsApi
         CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
         SaveSlotted(data, item, trans);
         CharacterDatabase.CommitTransaction(trans);
+        SendState(player, "0"); // the slot's tooltip shows the can's charges
     }
 
     void ReportRefund(Player* player, uint32 spell, uint32 item, uint32 count)

@@ -184,7 +184,7 @@ local function setSlots(rows)
 		local skill, slot, entry = tonumber(r[1]), tonumber(r[2]), tonumber(r[3])
 		if skill and slot and entry and entry > 0 then
 			slots[skill] = slots[skill] or {}
-			slots[skill][slot] = { entry = entry, guid = tonumber(r[4]) or r[4], count = tonumber(r[5]) or 1 }
+			slots[skill][slot] = { entry = entry, guid = tonumber(r[4]) or r[4], count = tonumber(r[5]) or 1, charges = tonumber(r[6]) or 0 }
 		end
 	end
 	RPF.gear.slots = slots
@@ -612,6 +612,10 @@ local function slotEnter(self)
 			GameTooltip:AddLine("Your lures: when you cast Fishing with no lure on your rod, one goes on it from here.", 1, 0.82, 0, true)
 		elseif self.skill == G.FISHING then
 			GameTooltip:AddLine("Your rod: you fish with it from here, and lures and lines go on it.", 1, 0.82, 0, true)
+		elseif self.skill == G.GARDENING then
+			-- The tooltip of an item link can't know an item's charges: the Watering Can's come from the server.
+			local s = G.Slotted(self.skill, self.slot)
+			if s and self.entry == G.WATERING_CAN then GameTooltip:AddLine(string.format("%d Charges", s.charges or 0), 1, 1, 1) end
 		elseif not RPF.gear.catalog[self.entry] then
 			GameTooltip:AddLine(G.GATHER_TOOL[self.skill] and pname .. " tool: it counts as carried, without taking bag space."
 				or pname .. " tool: it counts for the recipes that need it.", 1, 0.82, 0, true)
@@ -641,6 +645,11 @@ local function slotEnter(self)
 		end
 	end
 	local t = G.TotalsText(self.skill) and G.Totals(self.skill)
+	if self.skill == G.GARDENING then
+		local text = G.GardenText()
+		if text then GameTooltip:AddLine("Your Gardening equipment: " .. text, 0.31, 0.76, 0.97, true) end
+		t = nil
+	end
 	if t then
 		GameTooltip:AddLine("Your " .. pname .. " equipment:", 0.31, 0.76, 0.97)
 		if t.skillBonus > 0 then GameTooltip:AddLine(string.format("+%d %s Skill", t.skillBonus, pname), 0.31, 0.76, 0.97) end
