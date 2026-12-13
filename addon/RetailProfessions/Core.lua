@@ -19,6 +19,7 @@ RPF.HELLO_GEAR_TYPED = 128 -- each accessory slot takes one kind; Cooking has 3 
 RPF.HELLO_GEAR_ACCOUNT = 256 -- this character's slots are the account's
 RPF.HELLO_RANKS = 512   -- K: where a profession's next rank is taught (gathering and Fishing too)
 RPF.HELLO_REAGENTS = 1024 -- I: where a reagent comes from (a vendor, a drop, a node, another profession)
+RPF.HELLO_GARDEN = 2048 -- mod-guild-garden: a Gardening card of equipment, and the Grafting Knife's Sap chance
 
 -- What a craft of a recipe can get on top (the perks field of an L row).
 RPF.PERK_MULTICRAFT = 1
@@ -613,6 +614,8 @@ local function onHello(fields)
 			speedMin = tonumber(fields[13]) or 0, speedMax = tonumber(fields[14]) or 0,
 		}
 	end
+	-- mod-guild-garden: the Grafting Knife's chance to save a splice's Garden Sap.
+	RPF.gardenSapSave = bit.band(RPF.flags, RPF.HELLO_GARDEN) ~= 0 and (tonumber(fields[15]) or 0) or 0
 	RPF.Fire("READY")
 end
 

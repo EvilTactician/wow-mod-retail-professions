@@ -34,8 +34,29 @@ G.KINDS = {
 	[393] = { "Gloves", "Pack" }, [197] = { "Needles", "Apron" }, [185] = { "Hat", "Apron" },
 }
 
+-- mod-guild-garden's tools (HELLO_GARDEN): a card of their own under a made-up skill line, for
+-- anyone with Herbalism. Slot 0 takes the Watering Can, 1 Pruning Shears, 2 the Grafting Knife.
+G.GARDENING = 9000
+G.GARDEN_KINDS = { "Pruning Shears", "Grafting Knife" }
+G.WATERING_CAN = 952000
+G.GRAFTING_KNIFE = 952002
+G.SHEARS = { [952011] = 5, [952012] = 10, [952013] = 15 } -- seed chance each adds
+local GARDEN_PROFESSION = { id = G.GARDENING, name = "Gardening", localName = "Gardening" }
+
+function G.Garden()
+	return RPF.Has(RPF.HELLO_GARDEN)
+end
+
+-- The Gardening card's stand-in for a profession (name, icon), nil without the garden.
+function G.GardenProfession()
+	if not G.Garden() then return nil end
+	GARDEN_PROFESSION.texture = GetItemIcon(G.WATERING_CAN) or "Interface\\Icons\\Trade_Herbalism"
+	return GARDEN_PROFESSION
+end
+
 -- A skill line's slots on this realm, nil for none.
 function G.SlotCount(skill)
+	if skill == G.GARDENING then return G.Garden() and 3 or nil end
 	if skill == G.FISHING and not RPF.Has(RPF.HELLO_GEAR_GATHER) then return nil end
 	if skill and RPF.Has(RPF.HELLO_GEAR_TYPED) and G.TYPED_SLOTS[skill] then return G.TYPED_SLOTS[skill] end
 	return skill and G.SLOTS[skill]
@@ -43,6 +64,7 @@ end
 
 -- What an accessory slot takes ("Gloves"), nil for the tool slot or a server without kinds.
 function G.KindName(skill, slot)
+	if skill == G.GARDENING then return slot and G.GARDEN_KINDS[slot] or nil end
 	if not (slot and slot > 0 and RPF.Has(RPF.HELLO_GEAR_TYPED)) then return nil end
 	if skill == G.FISHING then return slot == G.LURE and "Lures" or nil end
 	return G.KINDS[skill] and G.KINDS[skill][slot]
@@ -227,6 +249,7 @@ end
 
 -- "+10 skill, Multicraft +5%": what a profession's slots give together, nil for nothing.
 function G.TotalsText(skill)
+	if skill == G.GARDENING then return G.GardenText() end
 	local t = G.Totals(skill)
 	if not t then return nil end
 	local parts = {}
@@ -240,6 +263,28 @@ end
 function G.Slotted(skill, slot)
 	local slots = skill and RPF.gear.slots[skill]
 	return slots and slots[slot] or nil
+end
+
+-- Whether the player has a garden tool: in the bags, or in the Gardening card.
+function G.HasGardenTool(entry)
+	if GetItemCount(entry) > 0 then return true end
+	for slot = 0, 2 do
+		local s = G.Slotted(G.GARDENING, slot)
+		if s and s.entry == entry then return true end
+	end
+	return false
+end
+
+-- "Seed chance +15%, Sap saved 15%": what the Gardening card's tools give, nil for nothing.
+function G.GardenText()
+	local parts = {}
+	local shears = G.Slotted(G.GARDENING, 1)
+	if shears and G.SHEARS[shears.entry] then table.insert(parts, string.format("Seed chance +%d%%", G.SHEARS[shears.entry])) end
+	local knife = G.Slotted(G.GARDENING, 2)
+	if knife and knife.entry == G.GRAFTING_KNIFE and (RPF.gardenSapSave or 0) > 0 then
+		table.insert(parts, string.format("Sap saved %d%%", RPF.gardenSapSave))
+	end
+	return #parts > 0 and table.concat(parts, ", ") or nil
 end
 
 -----------------------------------------
@@ -382,6 +427,13 @@ local function readSkills()
 		skillCache[known.profession.id] = known
 		if G.SlotCount(known.profession.id) then table.insert(gearProfessions, known) end
 	end
+	-- The Gardening card comes with Herbalism, and shows its skill.
+	local herbalism, garden = skillCache[182], G.GardenProfession()
+	if herbalism and garden then
+		local card = { profession = garden, rank = herbalism.rank, baseRank = herbalism.baseRank, maxRank = herbalism.maxRank }
+		skillCache[G.GARDENING] = card
+		table.insert(gearProfessions, card)
+	end
 end
 
 -- The pure skill in a profession (nil when not known).
@@ -405,6 +457,7 @@ RPF.On("READY", function () skillCache, gearProfessions = nil, nil end)
 -- item tooltips: what a gear item is and gives
 
 local function professionName(skill)
+	if skill == G.GARDENING then return GARDEN_PROFESSION.localName end
 	local p = RPF.Profession(skill)
 	return p and (p.localName or p.name) or ("Skill " .. tostring(skill))
 end
@@ -517,7 +570,7 @@ local EMPTY = { [0] = DOLL .. "MainHand", DOLL .. "Trinket" }
 local KIND_EMPTY = {
 	Gloves = "Hands", Apron = "Chest", Robe = "Chest", Hood = "Head", Headgear = "Head", Headlamp = "Head",
 	Hat = "Head", Loupe = "Head", Satchel = "Bag", Pack = "Bag", ["Gem Pouch"] = "Bag", ["Scroll Case"] = "Bag",
-	Lures = "Ammo",
+	Lures = "Ammo", ["Pruning Shears"] = "Hands", ["Grafting Knife"] = "MainHand",
 }
 
 local function emptyTexture(skill, slot)

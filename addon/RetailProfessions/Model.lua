@@ -132,6 +132,10 @@ end
 -- can get, or nil when it gets nothing (or isn't yours to craft). The profession's equipment adds
 -- its points on top (out.gear: what it added); its skill is in M.rank already.
 function M.PerksOf(r)
+	-- mod-guild-garden's splicing recipes (Herbalism's only ones): the Grafting Knife may save the Sap.
+	if M.skill == 182 and r.learned and not M.linked and (RPF.gardenSapSave or 0) > 0 then
+		return RPF.Gear.HasGardenTool(RPF.Gear.GRAFTING_KNIFE) and { sapSave = RPF.gardenSapSave } or nil
+	end
 	local p = RPF.perks
 	local bits = r.perks or 0
 	if not (p and r.learned and not M.linked and not r.refine and bits > 0) then return nil end
@@ -170,6 +174,7 @@ function M.PerksText(perks, plain)
 	local parts = {}
 	if perks.multicraft then table.insert(parts, string.format("%sMulticraft%s %d%%", gold, off, whole(perks.multicraft))) end
 	if perks.resourceful then table.insert(parts, string.format("%sResourcefulness%s %d%%", gold, off, whole(perks.resourceful))) end
+	if perks.sapSave then table.insert(parts, string.format("%sSap saved%s %d%%", gold, off, whole(perks.sapSave))) end
 	if perks.castTime then
 		table.insert(parts, string.format("%sCast%s %.1f sec", gold, off, perks.castTime))
 	elseif perks.speed then

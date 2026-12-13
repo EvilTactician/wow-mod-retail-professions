@@ -143,6 +143,13 @@ perkLine.text = label(perkLine, "GameFontHighlightSmall")
 perkLine.text:SetAllPoints(perkLine)
 perkLine:SetScript("OnEnter", function (self)
 	local perks, p = self.perks, RPF.perks
+	if perks and perks.sapSave then
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:SetText("Grafting Knife")
+		GameTooltip:AddLine(string.format("A %d%% chance that a splice gives you its Garden Sap back.", perks.sapSave), 1, 1, 1, true)
+		GameTooltip:Show()
+		return
+	end
 	if not (perks and p) then return end
 	GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 	GameTooltip:SetText("Knowing a recipe well")
