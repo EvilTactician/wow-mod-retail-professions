@@ -63,7 +63,22 @@ namespace RetailProfessions
         HELLO_GEAR_ACCOUNT = 0x100, // this character's slots are the account's
         HELLO_RANKS    = 0x200, // K says where a profession's rank is taught, gathering and Fishing's too
         HELLO_REAGENTS = 0x400, // I says where a reagent comes from
+        HELLO_GARDEN   = 0x800, // mod-guild-garden: a Gardening card (with HELLO_GEAR), and HELLO ends with the Grafting Knife's Sap chance
     };
+
+    // mod-guild-garden's tools have a card of their own among the profession equipment, under
+    // this made-up skill line; Herbalism is what it needs. Only with the garden installed.
+    constexpr uint32 SKILL_GARDENING = 9000;
+
+    // Whether mod-guild-garden is built in.
+    constexpr bool HasGarden()
+    {
+#if __has_include("GuildGardenApi.h")
+        return true;
+#else
+        return false;
+#endif
+    }
 
     // What a craft of a recipe can get on top (the perks field of an L row).
     enum PerkFlags : uint8

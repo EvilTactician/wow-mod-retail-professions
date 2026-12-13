@@ -36,6 +36,10 @@
 #include <charconv>
 #include <unordered_map>
 
+#if __has_include("GuildGardenApi.h")
+#include "GuildGardenApi.h"
+#endif
+
 namespace RetailProfessions
 {
     namespace
@@ -204,6 +208,16 @@ namespace RetailProfessions
             return true;
         }
 
+        // The Grafting Knife's chance to save a splice's Garden Sap (mod-guild-garden), in whole percent.
+        uint32 GardenSapSaveChance()
+        {
+#if __has_include("GuildGardenApi.h")
+            return uint32(GuildGardenApi::SapSaveChance() + 0.5f);
+#else
+            return 0;
+#endif
+        }
+
         void HandleHello(Player* player, std::string const& req)
         {
             uint32 orange = sWorld->getIntConfig(CONFIG_SKILL_CHANCE_ORANGE);
@@ -211,13 +225,14 @@ namespace RetailProfessions
             uint32 gain = sWorld->getIntConfig(CONFIG_SKILL_GAIN_CRAFTING);
             uint32 flags = HELLO_RECIPES | HELLO_MAP_PINS | HELLO_GUIDE | HELLO_RANKS | (sConfig.reagentSources ? HELLO_REAGENTS : 0) | (sConfig.refine ? HELLO_REFINE : 0)
                 | (sConfig.perks ? HELLO_PERKS : 0) | (sConfig.gear ? HELLO_GEAR | HELLO_GEAR_GATHER | HELLO_GEAR_TYPED : 0)
-                | (sConfig.gear && Gear::AccountWide(player) ? HELLO_GEAR_ACCOUNT : 0);
+                | (sConfig.gear && Gear::AccountWide(player) ? HELLO_GEAR_ACCOUNT : 0) | (HasGarden() ? HELLO_GARDEN : 0);
             Send(player, "HELLO:" + req + ":" + std::to_string(PROTOCOL_VERSION) + ":"
                 + std::to_string(flags) + ":" + std::to_string(Index::Stamp())
                 + ":" + std::to_string(SkillCap(player)) + ":" + std::to_string(orange) + ":" + std::to_string(grey)
                 + ":" + std::to_string(gain)
                 + Acore::StringFormat(":{}:{}:{}:{}:{}:{}:{}", sConfig.multicraftMin, sConfig.multicraftMax,
-                    sConfig.resourcefulMin, sConfig.resourcefulMax, sConfig.resourcefulRefund, sConfig.speedMin, sConfig.speedMax));
+                    sConfig.resourcefulMin, sConfig.resourcefulMax, sConfig.resourcefulRefund, sConfig.speedMin, sConfig.speedMax)
+                + (HasGarden() ? Acore::StringFormat(":{}", GardenSapSaveChance()) : ""));
         }
 
         std::vector<std::string_view> Split(std::string_view text, char sep)

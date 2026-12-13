@@ -47,6 +47,10 @@
 #include <unordered_map>
 #include <unordered_set>
 
+
+#if __has_include("GuildGardenApi.h")
+#include "GuildGardenApi.h"
+#endif
 namespace RetailProfessions::Index
 {
     namespace
@@ -73,6 +77,16 @@ namespace RetailProfessions::Index
             393, // Skinning
             356, // Fishing
         };
+
+        // The skill lines whose recipes are indexed: with mod-guild-garden, Herbalism too, for its
+        // splicing recipes (Seed Splicing opens a Herbalism window).
+        std::vector<uint32> RecipeSkills()
+        {
+            std::vector<uint32> skills(PROFESSIONS.begin(), PROFESSIONS.end());
+            if (HasGarden())
+                skills.push_back(182);
+            return skills;
+        }
 
         constexpr uint32 RACEMASK_ALLIANCE = 1101; // human, dwarf, night elf, gnome, draenei
         constexpr uint32 RACEMASK_HORDE = 690;     // orc, undead, tauren, troll, blood elf
@@ -460,7 +474,7 @@ namespace RetailProfessions::Index
 
         void ReadRecipes()
         {
-            for (uint32 skill : PROFESSIONS)
+            for (uint32 skill : RecipeSkills())
             {
                 for (SkillLineAbilityEntry const* ability : GetSkillLineAbilitiesBySkillLine(skill))
                 {
@@ -1330,6 +1344,22 @@ namespace RetailProfessions::Index
             } while (result->NextRow());
         }
 
+        // mod-guild-garden's splicing recipes are discovered while making the ones before them on
+        // its chart; the garden rolls those itself, so they aren't in skill_discovery_template.
+        void ReadGardenDiscoveries()
+        {
+#if __has_include("GuildGardenApi.h")
+            for (GuildGardenApi::Discovery const& d : GuildGardenApi::Discoveries())
+            {
+                auto itr = sData.recipes.find(d.spell);
+                if (itr == sData.recipes.end() || d.chance <= 0.0f)
+                    continue;
+                // The recipe's own skill (its herb's Herbalism): what the window sorts, gates and says it needs by
+                itr->second.discoveries.push_back({ d.fromSpell, std::max<uint32>(1, itr->second.reqSkill), uint32(d.chance * 100.0f + 0.5f) });
+            }
+#endif
+        }
+
         void LoadSavedZones(std::unordered_map<uint32, std::pair<uint32, uint32>>& zones, char const* table)
         {
             if (QueryResult result = WorldDatabase.Query("SELECT CAST(guid AS UNSIGNED), CAST(zoneId AS UNSIGNED), "
@@ -1684,7 +1714,7 @@ namespace RetailProfessions::Index
                 }
             };
             mix(std::to_string(PROTOCOL_VERSION));
-            for (uint32 skill : PROFESSIONS)
+            for (uint32 skill : RecipeSkills())
             {
                 auto itr = sData.bySkill.find(skill);
                 if (itr == sData.bySkill.end())
@@ -2333,6 +2363,7 @@ namespace RetailProfessions::Index
         ReadLoot(containers, droppers, objects);
         ReadQuestGivers(service, objects);
         ReadDiscoveries();
+        ReadGardenDiscoveries();
         // And where the reagents come from: read like the recipe items, then cut down.
         if (GetConfig().reagentSources)
         {

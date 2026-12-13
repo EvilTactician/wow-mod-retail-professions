@@ -54,7 +54,7 @@
  *
  * Messages (see RetailProfessions.cpp for the wire format):
  *   GC:<req>                         -> GCD:<req>:<rows>..., GCE:<req>:<count>   the gear items
- *   G:<req>                          -> GD:<req>:<rows>..., GE:<req>:<count>     what is slotted (skill,slot,entry,guid,count)
+ *   G:<req>                          -> GD:<req>:<rows>..., GE:<req>:<count>     what is slotted (skill,slot,entry,guid,count,charges)
  *   GQ:<req>:<bag>:<slot>:<skill>:<s> -> GQ:<req>:ok:<skill>:<s>                 slot an item from the bags
  *   GU:<req>:<skill>:<s>             -> GU:<req>:ok                             take one off
  *   GT:<req>:<skill>                 -> GTD:<req>:<rows>..., GTE:<req>:<count>   recipe tools
@@ -99,6 +99,11 @@
 #include "ChallengesApi.h"
 #endif
 
+#if __has_include("GuildGardenApi.h")
+#include "GuildGardenApi.h"
+#endif
+#include "RetailProfessionsApi.h"
+
 namespace RetailProfessions::Gear
 {
     namespace
@@ -125,6 +130,10 @@ namespace RetailProfessions::Gear
             { SKILL_COOKING,        3, 90811 },
             { SKILL_FISHING,        2, 90812 },
         }};
+
+        // mod-guild-garden's Gardening card: the Watering Can, Pruning Shears and the Grafting
+        // Knife. No skill aura: the tools give nothing through the slots but count for the garden.
+        constexpr Layout GARDEN_LAYOUT = { SKILL_GARDENING, 3, 0 };
 
         constexpr uint8 MAX_SLOTS = 3;
         constexpr uint8 TOOL_SLOT = 0;
@@ -207,6 +216,8 @@ namespace RetailProfessions::Gear
 
         Layout const* LayoutOf(uint32 skill)
         {
+            if (HasGarden() && skill == SKILL_GARDENING)
+                return &GARDEN_LAYOUT;
             for (Layout const& layout : LAYOUTS)
                 if (layout.skill == skill)
                     return &layout;
@@ -287,6 +298,12 @@ namespace RetailProfessions::Gear
         {
             Data* data = DataOf(player);
             return data && data->loaded ? data : nullptr;
+        }
+
+        // Whether the player knows a skill line that has slots: the Gardening card needs Herbalism.
+        bool Knows(Player const* player, uint32 skill)
+        {
+            return player->HasSkill(skill == SKILL_GARDENING ? uint32(SKILL_HERBALISM) : skill);
         }
 
         bool IsBot(Player const* player)
@@ -490,6 +507,9 @@ namespace RetailProfessions::Gear
 
         void UpdateAura(Player* player, Layout const& layout, Slots const* slots)
         {
+            if (!layout.aura)
+                return;
+
             int32 bonus = 0;
             if (slots && player->HasSkill(layout.skill))
             {
@@ -554,7 +574,8 @@ namespace RetailProfessions::Gear
                 for (auto const& [skill, slots] : data->skills)
                     for (uint8 slot = 0; slot < MAX_SLOTS; ++slot)
                         if (Item const* item = slots[slot])
-                            rows.push_back(Acore::StringFormat("{},{},{},{},{}", skill, slot, item->GetEntry(), item->GetGUID().GetCounter(), item->GetCount()));
+                            rows.push_back(Acore::StringFormat("{},{},{},{},{},{}", skill, slot, item->GetEntry(), item->GetGUID().GetCounter(), item->GetCount(),
+                                std::max<int32>(0, item->GetSpellCharges(0))));
             SendRows(player, "GD:" + req, rows);
             Send(player, Acore::StringFormat("GE:{}:{}", req, rows.size()));
         }
@@ -612,7 +633,7 @@ namespace RetailProfessions::Gear
                 return;
             std::vector<uint32> forgotten;
             for (auto const& [skill, slots] : data->skills)
-                if (!player->HasSkill(skill) && std::any_of(slots.begin(), slots.end(), [](Item* item) { return item != nullptr; }))
+                if (!Knows(player, skill) && std::any_of(slots.begin(), slots.end(), [](Item* item) { return item != nullptr; }))
                     forgotten.push_back(skill);
             if (forgotten.empty())
                 return;
@@ -820,7 +841,7 @@ namespace RetailProfessions::Gear
             bool lure = skill == SKILL_FISHING && LureSpellOf(proto->ItemId);
             if (!(row && row->skill == skill) && !lure && !IsPlainTool(player, proto, skill))
                 return "notgear";
-            if (!player->HasSkill(skill))
+            if (!Knows(player, skill))
                 return "unlearned";
             if (proto->RequiredSkill && player->GetPureSkillValue(proto->RequiredSkill) < proto->RequiredSkillRank)
                 return "rank";
@@ -921,6 +942,19 @@ namespace RetailProfessions::Gear
                 }
                 sGear.emplace(entry, row);
             } while (result->NextRow());
+
+#if __has_include("GuildGardenApi.h")
+        // The Gardening card's tools, from the guild garden itself: nothing in the gear table.
+        for (GuildGardenApi::Tool const& tool : GuildGardenApi::Tools())
+        {
+            if (!sObjectMgr->GetItemTemplate(tool.item) || tool.slot >= GARDEN_LAYOUT.slots)
+                continue;
+            GearRow row;
+            row.skill = SKILL_GARDENING;
+            row.slot = tool.slot;
+            sGear.emplace(tool.item, row);
+        }
+#endif
 
         // Every trade skill spell's tools, and Mining's and Skinning's, then cleared: the module
         // checks them itself.
@@ -1843,5 +1877,45 @@ namespace RetailProfessions::Gear
         float perception = Bonus(const_cast<Player*>(player), skill, STAT_PERCEPTION);
         if (perception > 0.0f)
             chance = std::min(chance * (100.0f + perception) / 100.0f, 100.0f);
+    }
+}
+
+// For other modules (mod-guild-garden): the Gardening card's tools.
+namespace RetailProfessionsApi
+{
+    Item* GardeningTool(Player* player, uint32 entry)
+    {
+        using namespace RetailProfessions;
+        using namespace RetailProfessions::Gear;
+        if (!HasGarden() || !player || !GetConfig().gear || !Knows(player, SKILL_GARDENING))
+            return nullptr;
+        Data* data = LoadedDataOf(player);
+        if (!data)
+            return nullptr;
+        auto itr = data->skills.find(SKILL_GARDENING);
+        if (itr == data->skills.end())
+            return nullptr;
+        for (Item* item : itr->second)
+            if (item && item->GetEntry() == entry && Usable(player, item))
+                return item;
+        return nullptr;
+    }
+
+    void SaveGardeningTool(Player* player, Item* item)
+    {
+        using namespace RetailProfessions::Gear;
+        Data* data = player && item ? LoadedDataOf(player) : nullptr;
+        if (!data)
+            return;
+        CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+        SaveSlotted(data, item, trans);
+        CharacterDatabase.CommitTransaction(trans);
+        SendState(player, "0"); // the slot's tooltip shows the can's charges
+    }
+
+    void ReportRefund(Player* player, uint32 spell, uint32 item, uint32 count)
+    {
+        if (player && count)
+            RetailProfessions::Send(player, Acore::StringFormat("PK:0:{}:R:{}*{}", spell, item, count));
     }
 }
