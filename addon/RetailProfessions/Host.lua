@@ -219,6 +219,48 @@ local function openSpell(kind)
 	return p and p.openName and GetSpellInfo(p.openName) and p.openName or nil
 end
 
+-- mod-guild-garden: Herbalism's window is Seed Splicing (Core.lua sets its spell), which
+-- DragonUI's own profession tabs don't know of, so it gets a tab of ours.
+local function splicing()
+	local p = RPF.Profession(182)
+	if not (p and p.open and p.openName and GetSpellInfo(p.openName)) then return nil end
+	return p
+end
+
+local function splicingOpen(p)
+	return p and M.profession == p and not M.linked and RPF.IsOpen()
+end
+
+local function addGardenTab(H)
+	H.AddTab({
+		key = "retailprofessions-splicing", after = "professions",
+		label = function () local p = splicing() return p and p.openName or "" end,
+		icon = function () local p = splicing() return p and (p.openTexture or p.texture) end,
+		shown = function () return splicing() ~= nil end,
+		-- Not open yet: cast Seed Splicing.
+		spell = function ()
+			local p = splicing()
+			if not p or splicingOpen(p) then return nil end
+			return p.openName
+		end,
+		onClick = function ()
+			-- No cast was bound: it's open (back to its recipes), or combat kept the tab from binding one.
+			if not splicingOpen(splicing()) then
+				if RPF.InCombat() then
+					UIErrorsFrame:AddMessage(ERR_NOT_IN_COMBAT or "You can't do that in combat.", 1, 0.1, 0.1, 1)
+				end
+				return
+			end
+			RPF.Home.SetActive(false)
+			RPF.Refine.SetView(nil)
+			if H.Page() ~= "crafting" then H.SetPage("crafting") end
+		end,
+		selected = function (page)
+			return page == "crafting" and splicingOpen(splicing()) and not RPF.Refine.Active() and true or false
+		end,
+	})
+end
+
 local function addRefineTabs(H)
 	for _, code in ipairs({ "M", "P" }) do
 		H.AddTab({
@@ -370,6 +412,7 @@ function RPF.StartHosting()
 	RPF.hosting = true
 	pieces = pieces or RPF.HostPieces()
 	addViews(H)
+	addGardenTab(H)
 	addRefineTabs(H)
 	if RPF.hostTracker == nil then RPF.hostTracker = H.AddTrackerCollector(collect) and true or false end
 	H.Register(provider)
