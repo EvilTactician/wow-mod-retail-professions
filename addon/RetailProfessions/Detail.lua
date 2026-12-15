@@ -651,8 +651,9 @@ end
 
 -----------------------------------------
 -- what else a herb or ore is used in (RPF.UsedIn): every profession's recipes that take it,
--- the ones you know or could learn, under a line for each profession, in two columns. The last
--- line there's room for stands for the rest.
+-- the ones you know or could learn, under a line for each profession: one column across the
+-- pane while they fit, else two side by side. The last line there's room for stands for the rest.
+-- A name too long for its column is cut short; the skill after it stays.
 
 local MAX_USE_LINES = 20 -- a column
 
@@ -695,8 +696,10 @@ for i = 1, MAX_USE_LINES * 2 do
 	row.icon:SetPoint("LEFT", row, "LEFT", 0, 0)
 	row.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
 	row.text = label(row, "GameFontHighlightSmall")
-	row.text:SetPoint("RIGHT", row, "RIGHT", 0, 0)
 	row.text:SetWordWrap(false)
+	row.skill = label(row, "GameFontHighlightSmall")
+	row.skill:SetPoint("RIGHT", row, "RIGHT", 0, 0)
+	row.skill:SetJustifyH("RIGHT")
 	row:SetScript("OnEnter", usesTip)
 	row:SetScript("OnLeave", RPF.HideItemTooltip)
 	row:SetScript("OnClick", function (self)
@@ -751,8 +754,13 @@ local function drawUses(r, anchor)
 		return
 	end
 
-	-- Where each line goes; a profession's name doesn't end a column.
+	-- Where each line goes; a profession's name doesn't end a column. Two columns only when one
+	-- doesn't hold them all.
 	local entries = useEntries(r, list)
+	local paneWidth = (pane:GetWidth() or 0) - 2 * PAD
+	if paneWidth <= 0 then paneWidth = RESULT_COLUMN * 2 end
+	local columns = #entries > fit and 2 or 1
+	local columnWidth = math.floor(paneWidth / columns)
 	local slots = {}
 	for _, e in ipairs(entries) do
 		local at = #slots
@@ -760,7 +768,7 @@ local function drawUses(r, anchor)
 			table.insert(slots, false)
 			at = at + 1
 		end
-		if at >= fit * 2 then break end
+		if at >= fit * columns then break end
 		table.insert(slots, e)
 	end
 	local placed = 0
@@ -779,28 +787,35 @@ local function drawUses(r, anchor)
 		local e = slots[i]
 		row.entry = e or nil
 		if e then
+			local inner = columnWidth - 12
+			row:SetWidth(inner)
 			row.text:ClearAllPoints()
-			row.text:SetPoint("RIGHT", row, "RIGHT", 0, 0)
-			if e.header then
+			row.skill:SetText("")
+			if e.header or e.rest then
 				row.icon:Hide()
 				row.text:SetPoint("LEFT", row, "LEFT", 0, 0)
-				row.text:SetText("|cffffd200" .. e.header .. "|r")
-			elseif e.rest then
-				row.icon:Hide()
-				row.text:SetPoint("LEFT", row, "LEFT", 0, 0)
-				row.text:SetText(string.format("|cff9d9d9dand %d more (hover to see them)|r", e.count))
+				row.text:SetWidth(inner)
+				row.text:SetText(e.header and ("|cffffd200" .. e.header .. "|r")
+					or string.format("|cff9d9d9dand %d more (hover to see them)|r", e.count))
 			else
 				local info = e.item > 0 and RPF.Item(e.item)
 				local _, _, _, hex = RPF.QualityColor(info and info.quality or 1)
 				row.icon:SetTexture((info and info.texture) or RPF.ItemIcon(e.item) or select(3, GetSpellInfo(e.spell))
 					or "Interface\\Icons\\INV_Misc_QuestionMark")
 				row.icon:Show()
+				-- The name at its own width, up to what leaves room for the skill after it.
+				row.skill:SetText("|cff9d9d9d" .. e.reqSkill .. "|r")
 				row.text:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
-				row.text:SetText(string.format("%s%s|r |cff9d9d9d%d|r", e.item > 0 and hex or "|cffffffff", e.name, e.reqSkill))
+				row.text:SetWidth(0)
+				row.text:SetText((e.item > 0 and hex or "|cffffffff") .. e.name .. "|r")
+				local room = inner - 20 - (row.skill:GetStringWidth() or 0) - 4
+				row.text:SetWidth(math.max(1, math.min((row.text:GetStringWidth() or room) + 1, room)))
+				row.skill:ClearAllPoints()
+				row.skill:SetPoint("LEFT", row.text, "RIGHT", 4, 0)
 			end
 			local column, line = i > fit and 1 or 0, (i - 1) % fit
 			row:ClearAllPoints()
-			row:SetPoint("TOPLEFT", usesTitle, "BOTTOMLEFT", column * RESULT_COLUMN, -6 - line * RESULT_HEIGHT)
+			row:SetPoint("TOPLEFT", usesTitle, "BOTTOMLEFT", column * columnWidth, -6 - line * RESULT_HEIGHT)
 			row:Show()
 		else
 			row:Hide()

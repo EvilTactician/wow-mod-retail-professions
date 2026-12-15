@@ -1,10 +1,10 @@
-# Retail Professions 1.28.4
+# Retail Professions 1.28.5
 
 <div align="center">
   
 ![Interface Version](https://img.shields.io/badge/Interface-30300-blue)
 ![WoW Version](https://img.shields.io/badge/WoW-3.3.5a-orange)
-[![Version](https://img.shields.io/badge/Version-1.28.4-green)](https://github.com/EvilTactician/wow-mod-retail-professions)
+[![Version](https://img.shields.io/badge/Version-1.28.5-green)](https://github.com/EvilTactician/wow-mod-retail-professions)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
 </div>
@@ -92,8 +92,9 @@ crafting speed**, earned by skill.
   the nearest vendor or the likeliest creature flagged on your map, the best zones to gather it
   in, or Milling and Prospecting on the herb or ore that gives it most often, with the list
   searched for the pigment or gem so it shows every herb or ore that gives it (the search clears
-  again when you leave Milling or Prospecting). A pigment or gem lists every herb or ore it comes
-  from, most likely first ("Milled from Kingsblood - 50%"). A recipe you know says so
+  again when you leave Milling or Prospecting). A pigment lists every herb it comes from, most
+  likely first ("Milled from Kingsblood - 50%"); a gem, which has plenty of other sources, only
+  the likeliest ore. A recipe you know says so
   under its reagents: "For more details, hover the small icons."
 - Each profession reopens on the recipe you had selected in it last, unless something opens it
   on another (a reagent, the Home page).
@@ -152,7 +153,9 @@ crafting speed**, earned by skill.
   server's loot tables have it. Search finds herbs and ore by what they give ("golden pigment").
 - Under that, what else the herb or ore is used in: every profession's recipes that take it
   (the ones you know or could learn), under a line for each profession, with the skill they
-  need. Hover one for the item, how many it takes and whether you know it.
+  need. One column while they fit, else two across the pane; a name too long for its column is
+  cut short, with the skill kept in view. Hover one for the full name, the item, how many it
+  takes and whether you know it.
 - **Mill All [n]** / **Prospect All [n]**, or an amount and **Mill** / **Prospect**. The server
   works through your bags at the spell's own cast time and puts the results straight into your
   bags: no clicking a stack, no loot window. Five can come from more than one stack.

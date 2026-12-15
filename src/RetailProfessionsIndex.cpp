@@ -2838,8 +2838,9 @@ namespace RetailProfessions::Index
     //   K  with id 0: skinned from many, name = "312 kinds of creatures, level 20-35"; the
     //      likeliest follow as K rows of their own
     //   E  disenchanted from equipment
-    //   M  milled, J prospected      id = a herb or ore that gives it, name = it, a = chance x100; one row
-    //                                each, most often first
+    //   M  milled, J prospected      id = a herb or ore that gives it, name = it, a = chance x100; for
+    //                                M a row per herb, most often first; for J only the likeliest ore
+    //                                (gems have plenty of other sources already)
     // Drops are creatures the player can attack, likeliest first.
     void HandleItem(Player* player, std::string const& req, std::vector<std::string_view> const& args)
     {
@@ -2906,16 +2907,16 @@ namespace RetailProfessions::Index
 
         if (sData.disenchanted.count(entry))
             row('E', 0, "", "", "0");
-        auto refined = [&](char kind, std::unordered_map<uint32, std::vector<Drop>> const& from)
+        auto refined = [&](char kind, std::unordered_map<uint32, std::vector<Drop>> const& from, std::size_t most)
         {
             auto itr = from.find(entry);
             if (itr == from.end())
                 return;
-            for (std::size_t i = 0; i < itr->second.size() && i < limit; ++i)
+            for (std::size_t i = 0; i < itr->second.size() && i < most; ++i)
                 row(kind, itr->second[i].id, ItemName(itr->second[i].id), "", std::to_string(itr->second[i].chance));
         };
-        refined('M', sData.milled);
-        refined('J', sData.prospected);
+        refined('M', sData.milled, limit);
+        refined('J', sData.prospected, 1);
 
         ItemTemplate const* item = sObjectMgr->GetItemTemplate(entry);
         auto iitr = sData.items.find(entry);
