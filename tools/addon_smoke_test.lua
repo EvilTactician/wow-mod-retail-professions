@@ -638,6 +638,11 @@ local function serve(msg)
 			.. ";O,2843,Battered Chest,Westfall,500,0,-,-,In 5%25 of them"
 			.. ";L,0,Outland,-,3,0,-,-,-")
 		reply("WE:" .. req)
+	elseif cmd == "U" then
+		-- Mageroyal: two Alchemy recipes (one known) and a Tailoring one.
+		reply("UR:" .. req .. ":785:3")
+		reply("UD:" .. req .. ":2330,171,50,2459,1,1;3171,171,90,3390,0,2;2963,197,1,2996,0,1")
+		reply("UE:" .. req)
 	elseif cmd == "M" then reply("M:" .. req .. ":ok:Elwynn Forest (44%2C 65)")
 	else print("  !! unknown command " .. cmd) end
 end
@@ -2092,6 +2097,34 @@ step("milling: a herb past your skill, and search by what it gives", function ()
 	assert(rowNames() == "[Herbs you can mill], Peacebloom", "have-materials: " .. rowNames())
 	RPF.filter.haveMats = false
 	RPF.Rebuild(true)
+end)
+
+step("milling: what a herb is also used in, and a reagent's search", function ()
+	local flags = RPF.flags
+	RPF.flags = bit.bor(RPF.flags, RPF.HELLO_USES)
+	spells[2330], spells[3171] = "Elixir of Lesser Agility", "Elixir of Wisdom"
+	RPF.Select(RPF.Refine.ByKey("M:785"))
+	tick(0.5)
+	assert(sentCount("^U:%d+:785$") == 1, "what Mageroyal is used in wasn't asked once")
+	assert(textShown("Mageroyal is also used in:"), "no used-in title")
+	assert(textShown("^|cffffd200Alchemy|r$") and textShown("^|cffffd200Tailoring|r$"), "no profession lines")
+	assert(textShown("Elixir of Wisdom") and textShown("Bolt of Linen Cloth"), "no used-in recipes")
+	RPF.Select(RPF.Refine.ByKey("M:785"))
+	assert(sentCount("^U:%d+:785$") == 1, "used-in asked again")
+	RPF.flags = flags
+
+	-- Clicking a pigment's source lands on the herb with the list searched for the pigment, and
+	-- leaving Milling clears that search.
+	RPF.Refine.SetView("M", 785, "Verdant Pigment")
+	tick(0.5)
+	assert(RPF.filter.text == "Verdant Pigment", "no search: " .. tostring(RPF.filter.text))
+	assert(rowNames() == "[Other herbs], Mageroyal", "search by the pigment: " .. rowNames())
+	assert(RPF.selected and RPF.selected.key == "M:785", "not on Mageroyal")
+	RPF.Refine.SetView(nil)
+	tick(0.5)
+	assert(RPF.filter.text == "", "the search outlived Milling: " .. tostring(RPF.filter.text))
+	RPF.Refine.SetView("M")
+	tick(0.5)
 end)
 
 step("milling: Mill All runs on the server and Stop ends it", function ()

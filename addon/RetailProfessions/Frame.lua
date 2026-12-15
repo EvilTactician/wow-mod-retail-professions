@@ -281,6 +281,8 @@ RPF.selected = nil -- the selected recipe (from the model)
 
 local list
 local Rebuild
+-- A search a reagent's source put in (see VIEW below), and the view it was for.
+local autoSearch, autoView
 
 local function isTracked(r)
 	return r.spell and RetailProfessionsCharDB.tracked[r.spell] ~= nil
@@ -1336,7 +1338,24 @@ RPF.On("ITEM_INFO", function ()
 end)
 RPF.On("FAVORITES", function () Rebuild(true) end)
 -- Recipes or herbs and ore: the view changed, or what herbs and ore give arrived.
-RPF.On("VIEW", function () Rebuild(true) end)
+RPF.On("VIEW", function ()
+	-- A reagent's source opened Milling or Prospecting searched for it (Refine.lua). That search
+	-- is cleared again on the way back to the recipes, unless you've changed it since.
+	local want = RPF.Refine.wantSearch
+	if want then
+		RPF.Refine.wantSearch = nil
+		autoSearch, autoView = want, RPF.Refine.view
+		RPF.filter.text = want
+		search:SetText(want)
+	elseif autoSearch and RPF.Refine.view ~= autoView then
+		if RPF.filter.text == autoSearch then
+			RPF.filter.text = ""
+			search:SetText("")
+		end
+		autoSearch, autoView = nil, nil
+	end
+	Rebuild(true)
+end)
 RPF.On("YIELDS", function () if RPF.Refine.Active() then Rebuild(true) end end)
 RPF.On("REFINE", function () if RPF.IsOpen() then updateControls() end end)
 RPF.On("PRICES", function ()
@@ -1378,6 +1397,7 @@ local function closed()
 	-- The item picked to enchant and the search are for this visit only.
 	RPF.enchantTarget = nil
 	RPF.filter.text = ""
+	autoSearch, autoView = nil, nil
 	search:SetText("")
 	search:ClearFocus()
 	RPF.Fire("HIDDEN")
