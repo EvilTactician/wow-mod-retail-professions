@@ -300,7 +300,7 @@ local function bindOther(slot)
 			b.preClick = function ()
 				if linkOrNothing(slot.link) or not slot.other then return end
 				RPF.Home.Pend({ skill = slot.other.skill, spell = slot.other.spell, code = slot.other.code,
-					item = slot.other.item })
+					item = slot.other.item, search = slot.other.search })
 			end
 			slot.button = b
 		end
@@ -576,7 +576,7 @@ end
 
 -----------------------------------------
 -- what a herb gives when milled, or ore when prospected: likeliest first, in two columns when
--- there's a lot (ore gives a dozen gems)
+-- there's a lot (ore gives a dozen gems); returns the lowest line, for what goes under it
 
 local MAX_RESULTS = 20
 local RESULT_HEIGHT = 18
@@ -643,8 +643,168 @@ local function drawResults(r, anchor)
 		resultMore:SetPoint("TOPLEFT", resultTitle, "BOTTOMLEFT", 0, -8 - perColumn * RESULT_HEIGHT)
 		resultMore:SetText(string.format("and %d rarer ones", #r.results - n))
 		resultMore:Show()
+		return resultMore
+	end
+	resultMore:Hide()
+	return perColumn > 0 and resultRows[perColumn] or resultTitle
+end
+
+-----------------------------------------
+-- what else a herb or ore is used in (RPF.UsedIn): every profession's recipes that take it,
+-- the ones you know or could learn, under a line for each profession, in two columns. The last
+-- line there's room for stands for the rest.
+
+local MAX_USE_LINES = 20 -- a column
+
+local usesTitle = label(pane, "GameFontNormalSmall")
+
+local function usesTip(self)
+	local e = self.entry
+	if not e then return end
+	GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+	if e.rest then
+		GameTooltip:SetText("Also used in")
+		for _, more in ipairs(e.rest) do
+			if more.header then
+				GameTooltip:AddLine(more.header, 1, 0.82, 0)
+			else
+				GameTooltip:AddDoubleLine("  " .. more.name, tostring(more.reqSkill), 1, 1, 1, 0.6, 0.6, 0.6)
+			end
+		end
+		GameTooltip:Show()
+		return
+	end
+	local info = e.item > 0 and RPF.Item(e.item)
+	GameTooltip:SetHyperlink((info and info.link) or (e.item > 0 and ("item:" .. e.item)) or ("spell:" .. e.spell))
+	GameTooltip:AddLine(" ")
+	GameTooltip:AddLine(string.format("%s %d - takes %d %s", e.profession, e.reqSkill, e.count, e.reagent), 1, 0.82, 0)
+	if e.known then
+		GameTooltip:AddLine("You know this recipe.", 0.25, 1, 0.25)
 	else
-		resultMore:Hide()
+		GameTooltip:AddLine("You haven't learned this recipe.", 0.6, 0.6, 0.6)
+	end
+	RPF.ShowItemTooltip(self)
+end
+
+local useRows = {}
+for i = 1, MAX_USE_LINES * 2 do
+	local row = CreateFrame("Button", nil, pane)
+	row:SetSize(RESULT_COLUMN - 8, RESULT_HEIGHT)
+	row.icon = row:CreateTexture(nil, "ARTWORK")
+	row.icon:SetSize(14, 14)
+	row.icon:SetPoint("LEFT", row, "LEFT", 0, 0)
+	row.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+	row.text = label(row, "GameFontHighlightSmall")
+	row.text:SetPoint("RIGHT", row, "RIGHT", 0, 0)
+	row.text:SetWordWrap(false)
+	row:SetScript("OnEnter", usesTip)
+	row:SetScript("OnLeave", RPF.HideItemTooltip)
+	row:SetScript("OnClick", function (self)
+		local e = self.entry
+		if not e or e.header or e.rest then return end
+		local info = e.item > 0 and RPF.Item(e.item)
+		linkOrNothing((info and info.link) or (GetSpellLink and GetSpellLink(e.spell)))
+	end)
+	useRows[i] = row
+end
+
+local function hideUses()
+	usesTitle:Hide()
+	for _, row in ipairs(useRows) do row:Hide() end
+end
+
+-- The lines: a profession's name, then its recipes.
+local function useEntries(r, list)
+	local entries, skill = {}, nil
+	for _, u in ipairs(list) do
+		local p = RPF.Profession(u.skill)
+		local profession = p and p.localName or ("Skill " .. u.skill)
+		if u.skill ~= skill then
+			skill = u.skill
+			table.insert(entries, { header = profession })
+		end
+		table.insert(entries, { spell = u.spell, item = u.item, known = u.known, count = u.count, reqSkill = u.reqSkill,
+			name = GetSpellInfo(u.spell) or ("Spell #" .. u.spell), profession = profession, reagent = r.name })
+	end
+	return entries
+end
+
+local function drawUses(r, anchor)
+	hideUses()
+	if not RPF.Has(RPF.HELLO_USES) then return end
+	local list = RPF.CachedUsedIn(r.source)
+	if not list then
+		RPF.UsedIn(r.source, function (result)
+			if result and RPF.selected == r then RPF.DetailRefit(r, true) end
+		end)
+		return
+	end
+	if #list == 0 then return end
+
+	usesTitle:ClearAllPoints()
+	usesTitle:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -12)
+	usesTitle:SetText(string.format("%s is also used in:", r.name))
+	usesTitle:Show()
+	local fit = linesFit(usesTitle, 6, RESULT_HEIGHT, MAX_USE_LINES)
+	if fit < 1 then
+		usesTitle:Hide()
+		return
+	end
+
+	-- Where each line goes; a profession's name doesn't end a column.
+	local entries = useEntries(r, list)
+	local slots = {}
+	for _, e in ipairs(entries) do
+		local at = #slots
+		if e.header and at == fit - 1 then
+			table.insert(slots, false)
+			at = at + 1
+		end
+		if at >= fit * 2 then break end
+		table.insert(slots, e)
+	end
+	local placed = 0
+	for _, e in ipairs(slots) do if e then placed = placed + 1 end end
+	if placed < #entries then
+		-- The last line sums up the rest, and its tooltip lists them.
+		local rest = {}
+		local from = placed
+		for j = from, #entries do table.insert(rest, entries[j]) end
+		local count = 0
+		for _, e in ipairs(rest) do if not e.header then count = count + 1 end end
+		slots[#slots] = { rest = rest, count = count }
+	end
+
+	for i, row in ipairs(useRows) do
+		local e = slots[i]
+		row.entry = e or nil
+		if e then
+			row.text:ClearAllPoints()
+			row.text:SetPoint("RIGHT", row, "RIGHT", 0, 0)
+			if e.header then
+				row.icon:Hide()
+				row.text:SetPoint("LEFT", row, "LEFT", 0, 0)
+				row.text:SetText("|cffffd200" .. e.header .. "|r")
+			elseif e.rest then
+				row.icon:Hide()
+				row.text:SetPoint("LEFT", row, "LEFT", 0, 0)
+				row.text:SetText(string.format("|cff9d9d9dand %d more (hover to see them)|r", e.count))
+			else
+				local info = e.item > 0 and RPF.Item(e.item)
+				local _, _, _, hex = RPF.QualityColor(info and info.quality or 1)
+				row.icon:SetTexture((info and info.texture) or RPF.ItemIcon(e.item) or select(3, GetSpellInfo(e.spell))
+					or "Interface\\Icons\\INV_Misc_QuestionMark")
+				row.icon:Show()
+				row.text:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
+				row.text:SetText(string.format("%s%s|r |cff9d9d9d%d|r", e.item > 0 and hex or "|cffffffff", e.name, e.reqSkill))
+			end
+			local column, line = i > fit and 1 or 0, (i - 1) % fit
+			row:ClearAllPoints()
+			row:SetPoint("TOPLEFT", usesTitle, "BOTTOMLEFT", column * RESULT_COLUMN, -6 - line * RESULT_HEIGHT)
+			row:Show()
+		else
+			row:Hide()
+		end
 	end
 end
 
@@ -1113,11 +1273,12 @@ local function classify(slot, rows, waiting)
 		if code and RPF.Refine.Known(code) then
 			local skill = gatherSkill(lead)
 			-- Lands on the herb or ore that gives it.
+			-- ... with the list searched for the reagent: every herb or ore that gives it.
 			if M.skill == skill and not M.linked then
-				s.refine, s.refineItem = code, lead.id
+				s.refine, s.refineItem, s.refineSearch = code, lead.id, slot.itemName
 			else
 				local p = RPF.Profession(skill)
-				s.other = { skill = skill, code = code, item = lead.id, name = p and p.localName or "" }
+				s.other = { skill = skill, code = code, item = lead.id, search = slot.itemName, name = p and p.localName or "" }
 			end
 		end
 		return s
@@ -1184,7 +1345,7 @@ function RPF.ReagentSourceAct(s, name)
 	if s.spell then
 		RPF.SelectSpell(s.spell)
 	elseif s.refine then
-		RPF.Refine.SetView(s.refine, s.refineItem)
+		RPF.Refine.SetView(s.refine, s.refineItem, s.refineSearch)
 	elseif s.other then
 		UIErrorsFrame:AddMessage("Professions can't be opened in combat.", 1, 0.1, 0.1)
 	elseif s.pin then
@@ -1330,6 +1491,7 @@ local function showParts(on)
 		hideSources()
 		hidePrices()
 		hideResults()
+		hideUses()
 		perkLine:Hide()
 	end
 end
@@ -1429,7 +1591,12 @@ local function draw(r)
 	local below = drawHint(r, #r.reagents > 0 and reagentSlots[rows] or noReagents)
 	below = drawShopping(r, below)
 	below = drawPrices(r, below)
-	if r.refine then drawResults(r, below) else hideResults() end
+	if r.refine then
+		drawUses(r, drawResults(r, below))
+	else
+		hideResults()
+		hideUses()
+	end
 	-- Where to learn it fills the room that's left, and how many lines fit is measured: what was
 	-- placed just now (after another recipe, or another profession's) only has its place on
 	-- screen a moment later. A new recipe's list waits for that rather than show too many.

@@ -64,6 +64,7 @@ namespace RetailProfessions
         HELLO_RANKS    = 0x200, // K says where a profession's rank is taught, gathering and Fishing's too
         HELLO_REAGENTS = 0x400, // I says where a reagent comes from
         HELLO_GARDEN   = 0x800, // mod-guild-garden: a Gardening card (with HELLO_GEAR), and HELLO ends with the Grafting Knife's Sap chance
+        HELLO_USES     = 0x1000, // U says which recipes use a reagent
     };
 
     // mod-guild-garden's tools have a card of their own among the profession equipment, under
@@ -169,6 +170,7 @@ namespace RetailProfessions
         void HandleWhere(Player* player, std::string const& req, std::vector<std::string_view> const& args);
         void HandleRank(Player* player, std::string const& req, std::vector<std::string_view> const& args);
         void HandleItem(Player* player, std::string const& req, std::vector<std::string_view> const& args);
+        void HandleUses(Player* player, std::string const& req, std::vector<std::string_view> const& args);
         void HandleMapPin(Player* player, std::string const& req, std::vector<std::string_view> const& args);
     }
 

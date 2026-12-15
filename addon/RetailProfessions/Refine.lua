@@ -54,12 +54,16 @@ end
 
 -- The herb or ore to select when the view's rows are in (a reagent's source): its key.
 R.want = nil
+-- What to search the list for as it opens (a reagent's name: every herb or ore that gives it).
+-- The window takes it on VIEW (Frame.lua).
+R.wantSearch = nil
 
--- item: the herb or ore to land on, or nil for the first.
-function R.SetView(code, item)
+-- item: the herb or ore to land on, or nil for the first; search: what to search the list for.
+function R.SetView(code, item, search)
 	R.want = code and item and (code .. ":" .. item) or nil
+	R.wantSearch = code and search or nil
 	if R.view == code then
-		if R.want then RPF.Fire("VIEW") end
+		if R.want or R.wantSearch then RPF.Fire("VIEW") end
 		return
 	end
 	R.view = code
@@ -68,15 +72,16 @@ function R.SetView(code, item)
 end
 
 -- A click that opens the profession should land on this view: the window takes it when it opens.
-local pending, pendingItem, pendingAt
-function R.Pend(code, item)
-	pending, pendingItem, pendingAt = code, item, GetTime()
+local pending, pendingItem, pendingSearch, pendingAt
+function R.Pend(code, item, search)
+	pending, pendingItem, pendingSearch, pendingAt = code, item, search, GetTime()
 end
 
 RPF.On("SHOW", function ()
 	local code = pending and GetTime() - pendingAt < 2 and pending or nil
 	R.want = code and pendingItem and (code .. ":" .. pendingItem) or nil
-	pending, pendingItem = nil, nil
+	R.wantSearch = code and pendingSearch or nil
+	pending, pendingItem, pendingSearch = nil, nil, nil
 	if R.view ~= code then
 		R.view = code
 		RPF.selected = nil

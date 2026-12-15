@@ -20,6 +20,7 @@ RPF.HELLO_GEAR_ACCOUNT = 256 -- this character's slots are the account's
 RPF.HELLO_RANKS = 512   -- K: where a profession's next rank is taught (gathering and Fishing too)
 RPF.HELLO_REAGENTS = 1024 -- I: where a reagent comes from (a vendor, a drop, a node, another profession)
 RPF.HELLO_GARDEN = 2048 -- mod-guild-garden: a Gardening card of equipment, and the Grafting Knife's Sap chance
+RPF.HELLO_USES = 4096   -- U: the recipes a reagent is used in
 
 -- What a craft of a recipe can get on top (the perks field of an L row).
 RPF.PERK_MULTICRAFT = 1
@@ -535,7 +536,7 @@ RPF.flags = 0
 
 local nextReq = 0
 local pending = {}
-local LISTS = { L = true, W = true, Y = true }
+local LISTS = { L = true, W = true, Y = true, U = true }
 -- Profession equipment's lists (Gear.lua): the catalog, a profession's tools and the slots.
 local GEAR_LISTS = { GCD = true, GCE = true, GTD = true, GTE = true, GD = true, GE = true }
 local gearPush -- rows of an unasked GD:0 until its GE:0
@@ -885,10 +886,47 @@ function RPF.CachedWhereToGet(item)
 	return cached and cached.rows or nil
 end
 
+-- The recipes a reagent is used in, in every profession: the ones you know or could learn.
+-- handler({ { spell, skill, reqSkill, item, known, count } }), by profession and skill; kept
+-- like WhereToLearn's answers. Nothing without HELLO_USES.
+local usesCache, usesWaiting = {}, {}
+function RPF.UsedIn(item, handler)
+	if not RPF.Has(RPF.HELLO_USES) then
+		handler(nil, "off")
+		return
+	end
+	if usesCache[item] then handler(usesCache[item]) return end
+	if usesWaiting[item] then
+		table.insert(usesWaiting[item], handler)
+		return
+	end
+	usesWaiting[item] = { handler }
+	RPF.Request("U", { tostring(item) }, function (result, err)
+		local out
+		if result then
+			out = {}
+			for _, r in ipairs(result.rows) do
+				table.insert(out, { spell = tonumber(r[1]) or 0, skill = tonumber(r[2]) or 0, reqSkill = tonumber(r[3]) or 0,
+					item = tonumber(r[4]) or 0, known = tostring(r[5]) == "1", count = tonumber(r[6]) or 1 })
+			end
+			usesCache[item] = out
+		end
+		local waiting = usesWaiting[item] or {}
+		usesWaiting[item] = nil
+		for _, h in ipairs(waiting) do h(out, err) end
+	end)
+end
+
+-- What UsedIn already knows about an item, without asking.
+function RPF.CachedUsedIn(item)
+	return usesCache[item]
+end
+
 -- Sources change with progression (a raid kill opens vendors and closes others): ask again
--- after each loading screen, which leaving the raid brings.
+-- after each loading screen, which leaving the raid brings. So do the recipes you could learn.
 function RPF.ForgetWhere()
 	whereCache, whereFailed = {}, {}
+	usesCache = {}
 end
 
 -- Puts a flag on the world map at the nearest spawn of a source: a trainer, vendor or teacher,

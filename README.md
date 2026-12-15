@@ -1,10 +1,10 @@
-# Retail Professions 1.28.3
+# Retail Professions 1.28.4
 
 <div align="center">
   
 ![Interface Version](https://img.shields.io/badge/Interface-30300-blue)
 ![WoW Version](https://img.shields.io/badge/WoW-3.3.5a-orange)
-[![Version](https://img.shields.io/badge/Version-1.28.3-green)](https://github.com/EvilTactician/wow-mod-retail-professions)
+[![Version](https://img.shields.io/badge/Version-1.28.4-green)](https://github.com/EvilTactician/wow-mod-retail-professions)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
 </div>
@@ -90,7 +90,10 @@ crafting speed**, earned by skill.
   says "Source unknown." The reagent's own tooltip carries the same line. Clicking the picture
   or the reagent does what its source offers: the recipe (in another of your professions too),
   the nearest vendor or the likeliest creature flagged on your map, the best zones to gather it
-  in, or Milling and Prospecting on the herb or ore that gives it. A recipe you know says so
+  in, or Milling and Prospecting on the herb or ore that gives it most often, with the list
+  searched for the pigment or gem so it shows every herb or ore that gives it (the search clears
+  again when you leave Milling or Prospecting). A pigment or gem lists every herb or ore it comes
+  from, most likely first ("Milled from Kingsblood - 50%"). A recipe you know says so
   under its reagents: "For more details, hover the small icons."
 - Each profession reopens on the recipe you had selected in it last, unless something opens it
   on another (a reagent, the Home page).
@@ -147,6 +150,9 @@ crafting speed**, earned by skill.
   with the skill they need in red when yours is too low.
 - The pane shows what five of it give: every pigment or gem with how many and how likely, as the
   server's loot tables have it. Search finds herbs and ore by what they give ("golden pigment").
+- Under that, what else the herb or ore is used in: every profession's recipes that take it
+  (the ones you know or could learn), under a line for each profession, with the skill they
+  need. Hover one for the item, how many it takes and whether you know it.
 - **Mill All [n]** / **Prospect All [n]**, or an amount and **Mill** / **Prospect**. The server
   works through your bags at the spell's own cast time and puts the results straight into your
   bags: no clicking a stack, no loot window. Five can come from more than one stack.

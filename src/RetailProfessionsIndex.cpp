@@ -322,8 +322,10 @@ namespace RetailProfessions::Index
             std::unordered_map<uint32, std::vector<uint32>> madeBy; // reagent -> the professions with a recipe for it
             std::unordered_map<uint32, GatherNode> gatherNodes;     // gameobject entry
             std::unordered_map<uint32, std::unordered_map<uint32, ZoneCount>> nodeZones; // node -> zone -> spawns
-            std::unordered_map<uint32, Drop> milled;      // reagent -> the herb that gives it most often
-            std::unordered_map<uint32, Drop> prospected;  // reagent -> the ore
+            std::unordered_map<uint32, std::vector<Drop>> milled;     // reagent -> the herbs that give it, most often first
+            std::unordered_map<uint32, std::vector<Drop>> prospected; // reagent -> the ore, the same
+            // Reagents (U): the recipes each is used in, as spell and how many it takes.
+            std::unordered_map<uint32, std::vector<std::pair<uint32, uint32>>> usedIn;
             std::unordered_set<uint32> disenchanted;
             uint32 stamp = 0;
         };
@@ -1138,7 +1140,11 @@ namespace RetailProfessions::Index
                 if (SpellInfo const* info = sSpellMgr->GetSpellInfo(spell))
                     for (std::size_t i = 0; i < info->Reagent.size(); ++i)
                         if (info->Reagent[i] > 0 && info->ReagentCount[i])
+                        {
                             sData.reagents.insert(uint32(info->Reagent[i]));
+                            if (!recipe.rank)
+                                sData.usedIn[uint32(info->Reagent[i])].emplace_back(spell, uint32(info->ReagentCount[i]));
+                        }
 
             for (auto const& [skill, spells] : sData.bySkill)
                 for (uint32 spell : spells)
@@ -1280,7 +1286,7 @@ namespace RetailProfessions::Index
         }
 
         // Of the reagents, what milling, prospecting and disenchanting give: for the first two,
-        // the herb or ore that gives each most often.
+        // every herb or ore that gives each, most often first.
         void ReadRefined()
         {
             std::vector<uint32> items = Keys(sData.reagents);
@@ -1294,13 +1300,17 @@ namespace RetailProfessions::Index
             for (auto const& [ref, drops] : refItems)
                 refs.push_back(ref);
 
-            auto read = [&](char const* table, std::unordered_map<uint32, Drop>& into)
+            auto read = [&](char const* table, std::unordered_map<uint32, std::vector<Drop>>& into)
             {
+                // One line per herb or ore: its best chance, when a table lists it twice.
                 auto add = [&into](uint32 item, uint32 from, uint32 chance)
                 {
-                    Drop& best = into[item];
-                    if (!best.id || chance > best.chance)
-                        best = { from, chance };
+                    std::vector<Drop>& list = into[item];
+                    auto itr = std::find_if(list.begin(), list.end(), [from](Drop const& d) { return d.id == from; });
+                    if (itr == list.end())
+                        list.push_back({ from, chance });
+                    else if (chance > itr->chance)
+                        itr->chance = chance;
                 };
                 for (LootRow const& row : ReadLootRows(table, items, refs))
                 {
@@ -1314,10 +1324,19 @@ namespace RetailProfessions::Index
                         for (Drop const& drop : itr->second)
                             add(drop.id, row.entry, Combine(drop.chance, row.chance, row.rolls));
                 }
+                // Equal chances by name, so the order doesn't change between restarts.
+                auto name = [](uint32 entry)
+                {
+                    ItemTemplate const* item = sObjectMgr->GetItemTemplate(entry);
+                    return item ? item->Name1 : std::string();
+                };
+                for (auto& [item, list] : into)
+                    std::sort(list.begin(), list.end(), [&name](Drop const& a, Drop const& b)
+                        { return a.chance != b.chance ? a.chance > b.chance : name(a.id) < name(b.id); });
             };
             read("milling_loot_template", sData.milled);
             read("prospecting_loot_template", sData.prospected);
-            std::unordered_map<uint32, Drop> disenchanted;
+            std::unordered_map<uint32, std::vector<Drop>> disenchanted;
             read("disenchant_loot_template", disenchanted);
             for (auto const& [item, drop] : disenchanted)
                 sData.disenchanted.insert(item);
@@ -2819,7 +2838,8 @@ namespace RetailProfessions::Index
     //   K  with id 0: skinned from many, name = "312 kinds of creatures, level 20-35"; the
     //      likeliest follow as K rows of their own
     //   E  disenchanted from equipment
-    //   M  milled, J prospected      id = the herb or ore that gives it most, name = it, a = chance x100
+    //   M  milled, J prospected      id = a herb or ore that gives it, name = it, a = chance x100; one row
+    //                                each, most often first
     // Drops are creatures the player can attack, likeliest first.
     void HandleItem(Player* player, std::string const& req, std::vector<std::string_view> const& args)
     {
@@ -2886,11 +2906,13 @@ namespace RetailProfessions::Index
 
         if (sData.disenchanted.count(entry))
             row('E', 0, "", "", "0");
-        auto refined = [&](char kind, std::unordered_map<uint32, Drop> const& from)
+        auto refined = [&](char kind, std::unordered_map<uint32, std::vector<Drop>> const& from)
         {
             auto itr = from.find(entry);
-            if (itr != from.end())
-                row(kind, itr->second.id, ItemName(itr->second.id), "", std::to_string(itr->second.chance));
+            if (itr == from.end())
+                return;
+            for (std::size_t i = 0; i < itr->second.size() && i < limit; ++i)
+                row(kind, itr->second[i].id, ItemName(itr->second[i].id), "", std::to_string(itr->second[i].chance));
         };
         refined('M', sData.milled);
         refined('J', sData.prospected);
@@ -3110,6 +3132,51 @@ namespace RetailProfessions::Index
         Send(player, "WR:" + req + ":" + std::to_string(entry) + ":0");
         SendRows(player, "WD:" + req, rows);
         Send(player, "WE:" + req);
+    }
+
+    // U:<req>:<item> -> UR:<req>:<item>:<how many>, UD rows, UE: the recipes a reagent is used
+    // in, the ones the player knows or could learn (every one for a GM), by profession and skill.
+    // Row: spell, skill line, required skill, product item (0 for an enchant), 1 when known,
+    // how many of the reagent it takes.
+    void HandleUses(Player* player, std::string const& req, std::vector<std::string_view> const& args)
+    {
+        uint32 entry = 0;
+        if (args.size() < 3 || !ParseUInt(args[2], entry))
+        {
+            SendError(player, req, "bad");
+            return;
+        }
+
+        bool everything = player->IsGameMaster();
+        std::vector<std::pair<Recipe const*, uint32>> found;
+        auto itr = sData.usedIn.find(entry);
+        if (itr != sData.usedIn.end())
+            for (auto const& [spell, count] : itr->second)
+            {
+                auto ritr = sData.recipes.find(spell);
+                if (ritr == sData.recipes.end())
+                    continue;
+                Recipe const& recipe = ritr->second;
+                if (everything || player->HasSpell(spell) || Learnable(player, recipe))
+                    found.emplace_back(&recipe, count);
+            }
+        std::sort(found.begin(), found.end(), [](auto const& a, auto const& b)
+        {
+            if (a.first->skill != b.first->skill)
+                return a.first->skill < b.first->skill;
+            if (a.first->reqSkill != b.first->reqSkill)
+                return a.first->reqSkill < b.first->reqSkill;
+            return a.first->spell < b.first->spell;
+        });
+
+        std::vector<std::string> rows;
+        for (auto const& [recipe, count] : found)
+            rows.push_back(Acore::StringFormat("{},{},{},{},{},{}", recipe->spell, recipe->skill, recipe->reqSkill,
+                recipe->item, player->HasSpell(recipe->spell) ? 1 : 0, count));
+
+        Send(player, "UR:" + req + ":" + std::to_string(entry) + ":" + std::to_string(rows.size()));
+        SendRows(player, "UD:" + req, rows);
+        Send(player, "UE:" + req);
     }
 
     // M:<req>:<kind>:<id> -> flags the nearest spawn on the map (when it's on the player's
