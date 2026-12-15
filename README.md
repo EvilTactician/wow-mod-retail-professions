@@ -1,10 +1,10 @@
-# Retail Professions 1.28.5
+# Retail Professions 1.28.6
 
 <div align="center">
   
 ![Interface Version](https://img.shields.io/badge/Interface-30300-blue)
 ![WoW Version](https://img.shields.io/badge/WoW-3.3.5a-orange)
-[![Version](https://img.shields.io/badge/Version-1.28.5-green)](https://github.com/EvilTactician/wow-mod-retail-professions)
+[![Version](https://img.shields.io/badge/Version-1.28.6-green)](https://github.com/EvilTactician/wow-mod-retail-professions)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
 </div>
@@ -92,9 +92,8 @@ crafting speed**, earned by skill.
   the nearest vendor or the likeliest creature flagged on your map, the best zones to gather it
   in, or Milling and Prospecting on the herb or ore that gives it most often, with the list
   searched for the pigment or gem so it shows every herb or ore that gives it (the search clears
-  again when you leave Milling or Prospecting). A pigment lists every herb it comes from, most
-  likely first ("Milled from Kingsblood - 50%"); a gem, which has plenty of other sources, only
-  the likeliest ore. A recipe you know says so
+  again when you leave Milling or Prospecting). A pigment or gem lists every herb or ore it comes
+  from, most likely first ("Milled from Kingsblood - 50%"). A recipe you know says so
   under its reagents: "For more details, hover the small icons."
 - Each profession reopens on the recipe you had selected in it last, unless something opens it
   on another (a reagent, the Home page).
