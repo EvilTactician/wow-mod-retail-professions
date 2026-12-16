@@ -468,13 +468,6 @@ spells-and-items patch> --out <new patch>` takes the tools out of every trade sk
 works except tools counting from the slots and fishing or luring with the slotted rod, and the
 new items show question-mark icons and their recipes don't show in the window.
 
-**Client mods with their own DBCs.** A patch only wins if it loads last, and patches in `Data/`
-load after those in `Data/enUS`. A client mod that ships its own `Spell.dbc` in `Data/` (Project
-Reforged's `patch-P`, for example) therefore hides this patch's changes. Merge them instead: start
-from this module's `Spell.dbc`, copy over only the fields the mod changes compared with the original
-(Reforged changes the visual of 37 spells in `Spell.dbc` and nothing else), and put the result in a
-`Data/` patch that sorts after the mod's (`patch-Z`, say). Rebuild it whenever either side changes.
-Combining all your modules' patches into that one patch works too, and is easier to keep in step.
 
 To remove the module, run `data/sql/uninstall/` by hand: the characters script mails slotted
 gear back to its owners first.
