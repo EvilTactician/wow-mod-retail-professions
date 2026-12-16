@@ -468,7 +468,6 @@ spells-and-items patch> --out <new patch>` takes the tools out of every trade sk
 works except tools counting from the slots and fishing or luring with the slotted rod, and the
 new items show question-mark icons and their recipes don't show in the window.
 
-
 To remove the module, run `data/sql/uninstall/` by hand: the characters script mails slotted
 gear back to its owners first.
 
