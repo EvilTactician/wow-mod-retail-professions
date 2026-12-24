@@ -1,10 +1,10 @@
-# Retail Professions 1.28.6
+# Retail Professions 1.28.7
 
 <div align="center">
   
 ![Interface Version](https://img.shields.io/badge/Interface-30300-blue)
 ![WoW Version](https://img.shields.io/badge/WoW-3.3.5a-orange)
-[![Version](https://img.shields.io/badge/Version-1.28.6-green)](https://github.com/EvilTactician/wow-mod-retail-professions)
+[![Version](https://img.shields.io/badge/Version-1.28.7-green)](https://github.com/EvilTactician/wow-mod-retail-professions)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
 </div>
@@ -47,7 +47,9 @@ crafting speed**, earned by skill.
   the box for a reminder.
 - **Filters**: Have materials, Has skill-up, Group (any one of the list's groups: a slot or a
   category), Show unlearned recipes with Only ones I can learn now or Also ones up to 20 skill
-  points ahead, Count the reagent bank, plus expand / collapse all.
+  points ahead, Count the reagent bank, plus expand / collapse all. A recipe you're taken to (from
+  the Overview, the tracker, a reagent or Back) is listed even when a filter hides it, until you
+  pick another; the filters stay as you set them.
 - Recipes sit under gold group bars that fold. What's worn is grouped by **slot**, in character
   sheet order (Head, Neck, Shoulder ...), and enchants by the slot they go on; the rest keep the
   profession's own categories, with Other last. Bags, profession bags, quivers and ammo pouches

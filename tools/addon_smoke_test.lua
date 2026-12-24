@@ -138,8 +138,10 @@ function ChatEdit_InsertLink(link) inserted = link return true end
 function ChatFrame_OpenChat() end
 function StaticPopup_Show(which, text) return { which = which, text = text } end
 local lastMenu
-function EasyMenu(items) lastMenu = items end
-function CloseDropDownMenus() end
+local menuShown = false
+DropDownList1 = { IsShown = function () return menuShown end }
+function EasyMenu(items, frame) lastMenu, UIDROPDOWNMENU_OPEN_MENU, menuShown = items, frame, items ~= nil end
+function CloseDropDownMenus() menuShown = false end
 function UnitName() return "Tester" end
 function UnitRace() return "Human", "Human" end
 function UnitClass() return "Mage", "MAGE" end
@@ -1065,6 +1067,70 @@ step("group filter", function ()
 	RPF.Rebuild(true)
 	EasyMenu(nil) -- reset
 	RetailProfessionsFilterMenu = RetailProfessionsFilterMenu
+end)
+
+step("a recipe you're taken to is listed alone, the filters stay as they are", function ()
+	local function listed()
+		local names = {}
+		for _, row in ipairs(RPF.list.rows) do if row.recipe then names[row.recipe.spell] = true end end
+		return names
+	end
+	local function item(pattern)
+		for _, i in ipairs(lastMenu) do if i.text:find(pattern) then return i end end
+	end
+	local filter = find(function (f)
+		return f.__kind == "Button" and (f.__text or ""):find("Filter") and f:IsVisible() and f.__scripts.OnClick
+	end)
+	local f, unlearned, learned = RPF.filter, 3914, 2963
+	-- A second unlearned recipe: it has to stay hidden.
+	local other = setmetatable({ spell = 999001, name = "Other Unlearned" }, { __index = M.bySpell[unlearned] })
+	RetailProfessionsDB.showUnlearned = true
+	RPF.Rebuild(true)
+	assert(listed()[unlearned], "unlearned recipe not listed with the option on")
+
+	filter.__scripts.OnClick(filter)
+	assert(menuShown and not item("Only ones").disabled, "menu not open, or its sub-options grey")
+	item("Show unlearned").func()
+	assert(menuShown and item("Only ones").disabled and item("Also ones").disabled, "sub-options not greyed at once")
+	assert(not item("Show unlearned").checked and not listed()[unlearned], "still on")
+	item("Show unlearned").func()
+	assert(not item("Only ones").disabled and not item("Also ones").disabled, "sub-options still grey")
+	item("Show unlearned").func()
+	filter.__scripts.OnClick(filter)
+	assert(not menuShown, "a second click doesn't close the menu")
+
+	f.haveMats, f.learnableOnly = true, true
+	f.group, f.groupSkill = M.bySpell[learned].group, M.skill
+	table.insert(M.unlearned, other)
+	assert(RPF.SelectSpell(unlearned), "not selected")
+	local got = listed()
+	assert(got[unlearned] and not got[other.spell], "not listed alone")
+	assert(RPF.selected == M.bySpell[unlearned], "not the selected one")
+	assert(RetailProfessionsDB.showUnlearned == false and f.haveMats and f.learnableOnly
+		and f.group == M.bySpell[learned].group, "a filter changed")
+	RPF.Rebuild(true)
+	assert(listed()[unlearned], "gone after a redraw")
+	for i, r in ipairs(M.unlearned) do if r == other then table.remove(M.unlearned, i) break end end
+	f.haveMats, f.learnableOnly, f.group = false, false, nil
+
+	-- Picking another from the list puts it away.
+	RPF.Rebuild(true)
+	local row = find(function (b)
+		return b.__kind == "Button" and rawget(b, "row") and b.row.recipe == M.bySpell[learned] and b:IsVisible()
+	end)
+	row.__scripts.OnClick(row, "LeftButton")
+	assert(RPF.selected == M.bySpell[learned] and not listed()[unlearned], "still listed after picking another")
+
+	-- And so does the option itself.
+	RPF.SelectSpell(unlearned)
+	filter.__scripts.OnClick(filter)
+	item("Show unlearned").func()
+	item("Show unlearned").func()
+	assert(not listed()[unlearned], "still listed with the option turned off")
+	RetailProfessionsDB.showUnlearned = true
+	CloseDropDownMenus()
+	RPF.Select(M.bySpell[learned])
+	RPF.Rebuild(true)
 end)
 
 step("create and create all", function ()
