@@ -278,6 +278,9 @@ end
 
 RPF.filter = { text = "", haveMats = false, skillUp = false, group = nil, learnableOnly = false, learnAhead = false }
 RPF.selected = nil -- the selected recipe (from the model)
+-- The recipe (spell) something took you to (SelectSpell): listed whatever the filters leave out,
+-- until you pick another, change a filter or close the window.
+RPF.revealed = nil
 
 local list
 local Rebuild
@@ -294,6 +297,10 @@ list = RPF.CreateRecipeList(left, {
 		-- Picking a recipe hands the keyboard back to the game (C for the character window...).
 		search:ClearFocus()
 		RPF.Select(r)
+		if RPF.revealed and r.spell ~= RPF.revealed then
+			RPF.revealed = nil
+			Rebuild(true)
+		end
 	end,
 	onToggle = function (key)
 		RetailProfessionsCharDB.collapsed[key] = not RetailProfessionsCharDB.collapsed[key] or nil
@@ -322,12 +329,19 @@ search:SetScript("OnEditFocusLost", function (self) if (self:GetText() or "") ==
 -- filter menu
 local menu = CreateFrame("Frame", "RetailProfessionsFilterMenu", UIParent, "UIDropDownMenuTemplate")
 
+local openFilterMenu
+
 local function filterMenu()
 	local f = RPF.filter
+	-- A filter changed: it goes for the recipe you were taken to as well.
+	local function apply()
+		RPF.revealed = nil
+		Rebuild()
+	end
 	local function toggle(key)
 		return function ()
 			f[key] = not f[key]
-			Rebuild()
+			apply()
 		end
 	end
 	local refine = RPF.Refine.Active()
@@ -343,7 +357,9 @@ local function filterMenu()
 		table.insert(items, { text = "Show unlearned recipes", checked = RetailProfessionsDB.showUnlearned, keepShownOnClick = true,
 			isNotRadio = true, func = function ()
 				RetailProfessionsDB.showUnlearned = not RetailProfessionsDB.showUnlearned
-				Rebuild()
+				apply()
+				-- Drawn again where it is: the two below and the groups go by this one.
+				openFilterMenu()
 			end })
 		-- One or the other: ticking one clears the other, and the menu closes so it shows.
 		local function reach(key, other)
@@ -351,7 +367,7 @@ local function filterMenu()
 				f[key] = not f[key]
 				if f[key] then f[other] = false end
 				CloseDropDownMenus()
-				Rebuild()
+				apply()
 			end
 		end
 		table.insert(items, { text = "    Only ones I can learn now", checked = f.learnableOnly, isNotRadio = true,
@@ -371,10 +387,10 @@ local function filterMenu()
 	local groups = refine and {} or M.Groups({ unlearned = RetailProfessionsDB.showUnlearned and not M.linked,
 		learnableOnly = f.learnableOnly, learnAhead = f.learnAhead })
 	if #groups > 1 or f.group then
-		local sub = { { text = "All groups", checked = f.group == nil, func = function () f.group = nil; CloseDropDownMenus(); Rebuild() end } }
+		local sub = { { text = "All groups", checked = f.group == nil, func = function () f.group = nil; CloseDropDownMenus(); apply() end } }
 		for _, g in ipairs(groups) do
 			table.insert(sub, { text = g.name, checked = f.group == g.name,
-				func = function () f.group, f.groupSkill = g.name, M.skill; CloseDropDownMenus(); Rebuild() end })
+				func = function () f.group, f.groupSkill = g.name, M.skill; CloseDropDownMenus(); apply() end })
 		end
 		table.insert(items, { text = "Group" .. (f.group and (": |cffffffff" .. f.group .. "|r") or ""),
 			hasArrow = true, notCheckable = true, menuList = sub })
@@ -393,7 +409,7 @@ local function filterMenu()
 		Rebuild(true)
 	end })
 	table.insert(items, { text = "Collapse all", notCheckable = true, func = function ()
-		local all = refine and RPF.Refine.Rows({}, {}) or M.Rows({ unlearned = RetailProfessionsDB.showUnlearned }, {})
+		local all = refine and RPF.Refine.Rows({}, {}) or M.Rows({ unlearned = RetailProfessionsDB.showUnlearned, revealed = RPF.revealed }, {})
 		for _, row in ipairs(all) do
 			if row.key then RetailProfessionsCharDB.collapsed[row.key] = true end
 		end
@@ -402,13 +418,22 @@ local function filterMenu()
 	table.insert(items, { text = "Reset filters", notCheckable = true, func = function ()
 		f.haveMats, f.skillUp, f.group, f.learnableOnly, f.learnAhead = false, false, nil, false, false
 		search:SetText("")
-		Rebuild()
+		apply()
 	end })
 	return items
 end
 
-filterButton:SetScript("OnClick", function (self)
-	EasyMenu(filterMenu(), menu, self, 0, 0, "MENU")
+openFilterMenu = function ()
+	EasyMenu(filterMenu(), menu, filterButton, 0, 0, "MENU")
+end
+
+filterButton:SetScript("OnClick", function ()
+	-- EasyMenu hides an open menu before it looks whether to close it, so it would only open again.
+	if UIDROPDOWNMENU_OPEN_MENU == menu and DropDownList1:IsShown() then
+		CloseDropDownMenus()
+	else
+		openFilterMenu()
+	end
 end)
 
 local function profitView()
@@ -1157,9 +1182,10 @@ Rebuild = function (viewOnly)
 	local f = RPF.filter
 	-- A group is the profession's: another profession's list isn't filtered by it.
 	if f.group and f.groupSkill ~= M.skill then f.group = nil end
+	if RPF.revealed and not M.bySpell[RPF.revealed] then RPF.revealed = nil end
 	local state = { text = f.text, haveMats = f.haveMats, skillUp = f.skillUp, group = f.group,
 		unlearned = RetailProfessionsDB.showUnlearned and not M.linked, learnableOnly = f.learnableOnly,
-		learnAhead = f.learnAhead,
+		learnAhead = f.learnAhead, revealed = RPF.revealed,
 		favorites = not M.linked and RetailProfessionsCharDB.favorites or nil }
 	local refine = RPF.Refine.Active()
 	local rows
@@ -1227,12 +1253,8 @@ function RPF.SelectSpell(spell)
 	if not r then return false end
 	-- Recipes, not herbs or ore.
 	RPF.Refine.SetView(nil)
-	-- Shown, whatever the filters left out.
-	if not r.learned then
-		RetailProfessionsDB.showUnlearned = true
-		RPF.filter.learnableOnly, RPF.filter.learnAhead = false, false
-	end
-	if RPF.filter.group ~= r.group then RPF.filter.group = nil end
+	-- Shown, whatever the filters leave out; the filters stay as they are.
+	RPF.revealed = spell
 	if r.groupKey then RetailProfessionsCharDB.collapsed[r.groupKey] = nil end
 	RPF.filter.text = ""
 	search:SetText("")
@@ -1396,6 +1418,7 @@ end
 local function closed()
 	-- The item picked to enchant and the search are for this visit only.
 	RPF.enchantTarget = nil
+	RPF.revealed = nil
 	RPF.filter.text = ""
 	autoSearch, autoView = nil, nil
 	search:SetText("")

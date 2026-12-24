@@ -447,7 +447,7 @@ end
 -- The groups in list order: slots in paper-doll order, then the categories as the client lists
 -- them (ones only unlearned recipes have after those), Other last. In each, the learned recipes
 -- in the client's order, then the unlearned, lowest skill first (M.unlearned is sorted so).
--- state = { unlearned, learnableOnly, learnAhead }
+-- state = { unlearned, learnableOnly, learnAhead, revealed }
 function M.Groups(state)
 	local byKey, slotted, others = {}, {}, {}
 	local function put(r)
@@ -462,12 +462,15 @@ function M.Groups(state)
 		table.insert(g.list, r)
 	end
 	for _, r in ipairs(M.recipes) do put(r) end
-	if state.unlearned then
-		-- Nothing past the player's era; with a learnable filter, nothing past its reach.
+	if state.unlearned or state.revealed then
+		-- Nothing past the player's era; with a learnable filter, nothing past its reach. The recipe
+		-- you were taken to is listed whatever the filters say, alone with unlearned ones hidden.
 		local rank, cap = M.baseRank or M.rank or 0, RPF.skillCap
 		local reach = state.learnAhead and rank + M.LEARN_AHEAD or state.learnableOnly and rank or nil
 		for _, r in ipairs(M.unlearned) do
-			if (not cap or r.reqSkill <= cap) and (not reach or r.reqSkill <= reach) then put(r) end
+			local wanted = state.unlearned and (not reach or r.reqSkill <= reach)
+				or state.revealed and r.spell == state.revealed
+			if wanted and (not cap or r.reqSkill <= cap) then put(r) end
 		end
 	end
 	table.sort(slotted, function (a, b) return a.rank < b.rank end)
@@ -538,9 +541,11 @@ function M.Matcher(state)
 	local text = state.text and state.text ~= "" and state.text:lower() or nil
 	local rank = M.baseRank or M.rank or 0
 	return function (r)
-		if state.group and r.group ~= state.group then return false end
-		if state.skillUp and M.DifficultyAt(r, rank) == "trivial" then return false end
-		if state.haveMats then
+		-- The recipe you were taken to shows whatever the filters say; a search still has to find it.
+		local revealed = state.revealed and r.spell == state.revealed
+		if state.group and r.group ~= state.group and not revealed then return false end
+		if state.skillUp and M.DifficultyAt(r, rank) == "trivial" and not revealed then return false end
+		if state.haveMats and not revealed then
 			local bags, bank = M.Craftable(r)
 			if (RetailProfessionsDB.countBank and bank or bags) <= 0 then return false end
 		end
@@ -556,7 +561,8 @@ function M.Matcher(state)
 	end
 end
 
--- state = { text, haveMats, skillUp, group, unlearned, learnableOnly, learnAhead, favorites = { [spell] = true } }
+-- state = { text, haveMats, skillUp, group, unlearned, learnableOnly, learnAhead, revealed = spell,
+--   favorites = { [spell] = true } }
 -- rows = { { header = name, key, count, collapsed } | { recipe = r } }
 function M.Rows(state, collapsed)
 	local text = state.text and state.text ~= "" and state.text:lower() or nil
