@@ -233,9 +233,15 @@ local function unlearnedOf(skill)
 	return out
 end
 
+-- Whether a profession has a window you can open. Herbalism's, with mod-guild-garden, is Seed
+-- Splicing, which a recipe teaches: until then it has none.
+local function hasWindow(p)
+	return p.openName and GetSpellInfo(p.openName) and true or false
+end
+
 -- The professions with a window, as the tabs show them, and (second) the professions column's:
--- those, Archaeology, whose window is ArchaeologyUI's, and Herbalism, Skinning and Fishing, which
--- have none (their skill and next rank still show). Kept until skills change or a profession
+-- every one you know, so Archaeology, whose window is ArchaeologyUI's, and Herbalism, Skinning and
+-- Fishing, which have none (their skill and next rank still show), too. Kept until skills change or a profession
 -- opens: reading them opens and folds the Skills headers.
 local professionCache, columnCache
 local function professions()
@@ -244,12 +250,8 @@ local function professions()
 	if not RetailProfessionsDB then return out, column end
 	for _, known in ipairs(RPF.KnownProfessions()) do
 		local p = known.profession
-		if p.openName and GetSpellInfo(p.openName) then
-			table.insert(out, known)
-			table.insert(column, known)
-		elseif p.archaeology or not p.open then
-			table.insert(column, known)
-		end
+		if hasWindow(p) then table.insert(out, known) end
+		table.insert(column, known)
 	end
 	professionCache, columnCache = out, column
 	return out, column
@@ -663,14 +665,35 @@ local function rankSources(skill, rank)
 	return usable
 end
 
+-- What raises the skill of the professions you level by gathering.
+local GATHERED = { [182] = "by picking herbs", [393] = "by skinning beasts", [356] = "by catching fish" }
+
 local function todoFor(add, known)
 	local p = known.profession
 	local skill, rank, maxRank = p.id, known.rank, known.maxRank
 	local cap = math.min(RPF.skillCap or 450, 450)
 
 	-- The next rank: trainers teach it from 25 points short of the cap. Runeforging has none.
+	-- Herbalism, Skinning and Fishing have a line before that too: gather on, and where to go then.
 	local nextCap = maxRank + 75
-	if TRAINED_RANK[nextCap] and not p.class and maxRank < cap and known.baseRank >= maxRank - 25 then
+	local ranked = TRAINED_RANK[nextCap] and not p.class and maxRank < cap
+	local due = ranked and known.baseRank >= maxRank - 25
+	if not due and GATHERED[skill] and known.baseRank < maxRank then
+		local where = ranked and rankSources(skill, nextCap / 75)
+		local first = where and where[1]
+		local sub
+		if ranked then
+			local level = first and first.level or 0
+			sub = string.format("%s from %d: %s", RPF.RankTitle(nextCap), maxRank - 25,
+				first and first.text or string.format("at a %s trainer", p.localName))
+				.. ((UnitLevel("player") or 0) < level and string.format(", from level %d", level) or "") .. "."
+		else
+			sub = string.format("%d is the highest it goes for now.", maxRank)
+		end
+		add({ icon = p.texture, text = string.format("Skill up %s %s: %d/%d", p.localName, GATHERED[skill], known.baseRank, maxRank),
+			sub = sub, where = where or nil, action = first and first.pin and { pin = first.pin } or nil })
+	end
+	if due then
 		-- Where: the server names the trainer, book or quest (some ranks have only one of them).
 		local where = rankSources(skill, nextCap / 75)
 		local first = where and where[1]
@@ -685,8 +708,8 @@ local function todoFor(add, known)
 		add({ icon = p.texture, text = string.format("Train %s %s", RPF.RankTitle(nextCap), p.localName), sub = sub,
 			where = where, action = first and first.pin and { pin = first.pin } or { skill = skill }, rank = true })
 	end
-	-- Herbalism, Skinning and Fishing: no window, so no recipes; only their next rank.
-	if not p.open then return end
+	-- Herbalism, Skinning and Fishing: no window, so no recipes; only the lines above.
+	if not hasWindow(p) then return end
 
 	local recipes = H.RecipesOf(skill)
 	if not recipes then
@@ -788,7 +811,7 @@ local function todo(profs, column)
 	for _, known in ipairs(profs) do todoFor(add, known) end
 	-- Herbalism, Skinning and Fishing: only the column has them.
 	for _, known in ipairs(column or {}) do
-		if not (known.profession.open or known.profession.archaeology) then todoFor(add, known) end
+		if not (byId[known.profession.id] or known.profession.archaeology) then todoFor(add, known) end
 	end
 	-- The next ranks first: at the cap, nothing else in that profession gives a skill point.
 	local ordered = {}
@@ -830,7 +853,7 @@ end
 local function bindAction(region, action)
 	region.action = action
 	local p = action and RPF.Profession(action.skill)
-	if action and p and p.openName and not isOpen(action.skill) then
+	if action and p and hasWindow(p) and not isOpen(action.skill) then
 		region.button.preClick = function ()
 			if IsShiftKeyDown() and region.item and region.item.guide then H.Shop(region.item.guide) end
 			H.Pend(action)
@@ -919,7 +942,7 @@ local function clickHint(action)
 	local p = RPF.Profession(action.skill)
 	if isOpen(action.skill) then
 		GameTooltip:AddLine(action.spell and "Click to open the recipe." or "Click to go there.", 0.5, 0.5, 0.5)
-	elseif p and (p.openName or p.archaeology) then
+	elseif p and (hasWindow(p) or p.archaeology) then
 		GameTooltip:AddLine("Click to open " .. p.localName .. ".", 0.5, 0.5, 0.5)
 	end
 end
@@ -1069,7 +1092,7 @@ function drawProfs(profs)
 			row.bar:SetValue(known.baseRank)
 			if isOpen(p.id) then row.lit:Show() else row.lit:Hide() end
 			row:Show()
-			bindAction(row, (p.openName or p.archaeology) and { skill = p.id } or nil)
+			bindAction(row, (hasWindow(p) or p.archaeology) and { skill = p.id } or nil)
 		else
 			row:Hide()
 			bindAction(row, nil)

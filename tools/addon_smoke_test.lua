@@ -2777,6 +2777,79 @@ step("gear: Equipment says what to get next and who makes it", function ()
 	tick(0.3)
 end)
 
+step("training: gathering professions always have a line, Seed Splicing learned or not", function ()
+	local H, herb = RPF.Home, RPF.Profession(182)
+	local realKnown, realInfo, realTrain = RPF.KnownProfessions, GetSpellInfo, RPF.WhereToTrain
+	local rank, maxRank, have = 225, 225, { 182, 393, 356 }
+	RPF.KnownProfessions = function ()
+		local out = {}
+		for i, id in ipairs(have) do
+			out[i] = { profession = RPF.Profession(id), rank = rank, baseRank = rank, maxRank = maxRank, skillIndex = i }
+		end
+		return out
+	end
+	RPF.WhereToTrain = function (_, _, handler)
+		handler({ rows = { { kind = "T", id = 77, name = "Test Trainer", zone = "Orgrimmar", c = "1" } } })
+	end
+	local learned = false
+	GetSpellInfo = function (s, ...)
+		if s == "Seed Splicing" then
+			if learned then return s, "", "icon" end
+			return nil
+		end
+		return realInfo(s, ...)
+	end
+	local function lines()
+		RPF.Fire("SKILLS")
+		H.SetActive("training")
+		H.Refresh()
+		tick(0.3)
+		local column, steps, rows = {}, {}, {}
+		for _, r in ipairs(H.rows.profs) do
+			if r:IsShown() and r.known then column[r.known.profession.id] = r end
+		end
+		for _, r in ipairs(H.rows.todo) do
+			if r:IsShown() and r.item then
+				table.insert(steps, r.item.text .. " / " .. tostring(r.item.sub))
+				rows[r.item.text] = r
+			end
+		end
+		return column, table.concat(steps, "\n"), rows
+	end
+	local open, openName = herb.open, herb.openName
+	herb.open, herb.openName = 952000, "Seed Splicing"
+	for _, state in ipairs({ false, true }) do
+		learned = state
+		rank = 225
+		local column, steps = lines()
+		assert(column[182] and column[393] and column[356], "a gathering profession isn't in the column")
+		assert(steps:find("Train Artisan Herbalism", 1, true) and not steps:find("Skill up Herbalism", 1, true), "at the cap: " .. steps)
+		-- Only a window you have is a click.
+		assert((column[182].action ~= nil) == state, "Herbalism's row and Seed Splicing")
+		rank = 169
+		local _, below, rows = lines()
+		for _, text in ipairs({ "Skill up Herbalism by picking herbs: 169/225", "Skill up Skinning by skinning beasts: 169/225",
+			"Skill up Fishing by catching fish: 169/225" }) do
+			assert(below:find(text .. " / Artisan from 200: Test Trainer (trainer), Orgrimmar.", 1, true), "no line " .. text .. ": " .. below)
+			assert(rows[text].action.pin[2] == 77, "the line doesn't flag the trainer")
+		end
+		assert(not below:find("Train Artisan", 1, true), "trained too early: " .. below)
+	end
+	-- Not a herbalist: nothing about it.
+	have = { 393 }
+	local column, steps = lines()
+	assert(column[393] and not column[182] and not steps:find("Herbalism", 1, true), "Herbalism without knowing it: " .. steps)
+	-- The last rank: no trainer to name.
+	rank, maxRank = 440, 450
+	_, steps = lines()
+	assert(steps:find("440/450 / 450 is the highest it goes for now.", 1, true), "the last rank: " .. steps)
+	herb.open, herb.openName = open, openName
+	RPF.KnownProfessions, GetSpellInfo, RPF.WhereToTrain = realKnown, realInfo, realTrain
+	RPF.Fire("SKILLS")
+	H.SetActive(false)
+	tick(0.3)
+end)
+
 step("gear: Finesse procs go in the proc log", function ()
 	local L = RPF.ProcLog
 	L.Clear()
