@@ -1338,6 +1338,13 @@ end)
 RPF.On("GEAR", function ()
 	if RPF.IsOpen() and RPF.selected then RPF.Fire("SELECTED", RPF.selected) end
 end)
+-- Which items are profession equipment arrived with the window open: their recipes' group follows.
+RPF.On("GEAR_CATALOG", function ()
+	if RPF.IsOpen() and M.recipes and M.unlearned then
+		M.AssignGroups(M.recipes, M.unlearned)
+		Rebuild(true)
+	end
+end)
 -- Equipment, a racial or a lure changed the skill bonus: the bar and the perk odds follow.
 RPF.On("SKILLS", function ()
 	if not (RPF.IsOpen() and M.skillName) or not M.ReadRank((select(2, GetTradeSkillLine()))) then return end

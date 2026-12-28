@@ -192,8 +192,18 @@ local function setSlots(rows)
 	RPF.Fire("GEAR")
 end
 
+-- "2841*8/2842*1" -> { { id, n } }
+local function parseReagents(text)
+	local out = {}
+	for id, n in tostring(text or ""):gmatch("(%d+)%*(%d+)") do table.insert(out, { id = tonumber(id), n = tonumber(n) }) end
+	return out
+end
+
+local slotItems = {} -- skill -> slot -> its gear items (G.SlotItems)
+
 -- GCD rows: entry, skill, kind, skill bonus, multicraft, resourcefulness, speed, finesse,
--- perception, deftness, required skill line, required rank.
+-- perception, deftness, required skill line, required rank; from servers that know it, then how
+-- it's made: skill line, recipe spell, the skill the recipe needs, reagents.
 local function setCatalog(rows)
 	local catalog = {}
 	for _, r in ipairs(rows) do
@@ -202,11 +212,16 @@ local function setCatalog(rows)
 			catalog[entry] = { skill = num(r[2]), kind = num(r[3]), skillBonus = num(r[4]), multicraft = num(r[5]),
 				resourcefulness = num(r[6]), speed = num(r[7]), finesse = num(r[8]), perception = num(r[9]),
 				deftness = num(r[10]), reqSkill = num(r[11]), reqRank = num(r[12]) }
+			if r[13] then
+				catalog[entry].craft = { skill = num(r[13]), spell = num(r[14]), rank = num(r[15]), reagents = parseReagents(r[16]) }
+			end
 		end
 	end
 	RPF.gear.catalog = catalog
+	slotItems = {}
 	sumTotals()
 	RPF.Fire("GEAR")
+	RPF.Fire("GEAR_CATALOG")
 end
 
 local function refused(err)
@@ -405,6 +420,7 @@ RPF.On("READY", function ()
 	tools, toolWaiting, toolFailed = {}, {}, {}
 	if not RPF.Has(RPF.HELLO_GEAR) then
 		RPF.gear.catalog, RPF.gear.slots, RPF.gear.totals = {}, {}, {}
+		slotItems = {}
 		RPF.Fire("GEAR")
 		return
 	end
@@ -453,15 +469,86 @@ RPF.On("SKILLS", function () skillCache, gearProfessions = nil, nil end)
 -- Which professions take gear depends on what the server has too (Fishing's rod slot).
 RPF.On("READY", function () skillCache, gearProfessions = nil, nil end)
 
------------------------------------------
--- item tooltips: what a gear item is and gives
-
 local function professionName(skill)
 	if skill == G.GARDENING then return GARDEN_PROFESSION.localName end
 	local p = RPF.Profession(skill)
 	return p and (p.localName or p.name) or ("Skill " .. tostring(skill))
 end
 G.ProfessionName = professionName
+
+-----------------------------------------
+-- where gear comes from: what fits each slot, who makes it, and what a slot could have next
+
+-- Fishing takes the game's own rods and lures: the ones to start with. The Watering Can is the
+-- Guild Botanist's.
+G.FISHING_START = { [0] = 6256, [1] = 6529 } -- Fishing Pole, Shiny Bauble
+
+local CRAFTERS = {
+	[171] = "an Alchemist", [164] = "a Blacksmith", [333] = "an Enchanter", [202] = "an Engineer", [773] = "a Scribe",
+	[755] = "a Jewelcrafter", [165] = "a Leatherworker", [186] = "a Miner", [197] = "a Tailor", [185] = "a Cook",
+}
+
+-- "a Blacksmith": who makes things with a profession.
+function G.CrafterName(skill)
+	return CRAFTERS[skill] or ("someone with " .. professionName(skill))
+end
+
+-- Whether the server says how gear is made (older ones don't).
+function G.KnowsSources()
+	for _, c in pairs(RPF.gear.catalog) do
+		if c.craft then return true end
+	end
+	return false
+end
+
+-- The gear items of one slot, the first you can use first: { { entry, c = catalog row } }.
+function G.SlotItems(skill, slot)
+	slotItems[skill] = slotItems[skill] or {}
+	local list = slotItems[skill][slot]
+	if list then return list end
+	list = {}
+	for entry, c in pairs(RPF.gear.catalog) do
+		if c.skill == skill and c.kind == slot then table.insert(list, { entry = entry, c = c }) end
+	end
+	table.sort(list, function (a, b)
+		if a.c.reqRank ~= b.c.reqRank then return a.c.reqRank < b.c.reqRank end
+		local x, y = a.c.craft and a.c.craft.rank or 0, b.c.craft and b.c.craft.rank or 0
+		if x ~= y then return x < y end
+		return a.entry < b.entry
+	end)
+	slotItems[skill][slot] = list
+	return list
+end
+
+-- A gear item's name and quality; the recipe's name is the item's, until the client has the item.
+function G.ItemName(item)
+	local info = RPF.Item(item.entry)
+	local name = info and info.name or (item.c and item.c.craft and GetSpellInfo(item.c.craft.spell)) or "..."
+	return name, info and info.quality or 2
+end
+
+-- What to get next for a slot: the best item your skill can use, when it's better than what's
+-- in there. nil when there's nothing to gain. The second value: whether the slot is empty.
+function G.NextItem(skill, slot)
+	local worn = G.Slotted(skill, slot)
+	if skill == G.FISHING then
+		if worn or not G.FISHING_START[slot] then return nil end
+		return { entry = G.FISHING_START[slot], vendor = "Fishing supplies" }, true
+	end
+	local rank, cap, best, at = G.SkillOf(skill) or 0, RPF.skillCap, nil, 0
+	for i, item in ipairs(G.SlotItems(skill, slot)) do
+		if worn and worn.entry == item.entry then at = i end
+		-- A recipe past the era's skill cap can't be learned by anyone yet.
+		local reachable = not (cap and item.c.craft and item.c.craft.rank > cap)
+		if item.c.reqRank <= rank and reachable then best = i end
+	end
+	if not best or best <= at then return nil end
+	local item = G.SlotItems(skill, slot)[best]
+	return { entry = item.entry, c = item.c, vendor = item.entry == G.WATERING_CAN and "Guild Botanist" or nil }, not worn
+end
+
+-----------------------------------------
+-- item tooltips: what a gear item is and gives
 
 -- The client's own "Requires Engineering (150)" line, when the item shows one.
 local function findLine(tip, text)
@@ -592,6 +679,28 @@ local function refreshButton(b)
 	end
 end
 
+-- What a slot takes, in its tooltip: each item with the skill it needs and who makes it.
+local function addSlotItems(skill, slot)
+	if skill == G.FISHING or not G.KnowsSources() then return false end
+	local rank, any = G.SkillOf(skill) or 0, false
+	for _, item in ipairs(G.SlotItems(skill, slot)) do
+		local name, quality = G.ItemName(item)
+		local r, g, b = RPF.QualityColor(quality)
+		local ok = rank >= item.c.reqRank
+		local need = item.c.reqRank > 0 and ("Skill " .. item.c.reqRank) or " "
+		GameTooltip:AddDoubleLine(name, need, r, g, b, 1, ok and 1 or 0.25, ok and 1 or 0.2)
+		local from
+		if item.c.craft then
+			from = string.format("Made with %s (%d)", professionName(item.c.craft.skill), item.c.craft.rank)
+		elseif item.entry == G.WATERING_CAN then
+			from = "Sold by the Guild Botanist"
+		end
+		if from then GameTooltip:AddLine(from, 0.85, 0.82, 0.76) end
+		any = true
+	end
+	return any
+end
+
 -- The item on the cursor goes in the slot; true when there was one.
 local function dropOn(b)
 	if not (CursorHasItem and CursorHasItem()) then return false end
@@ -620,6 +729,13 @@ local function slotEnter(self)
 			GameTooltip:AddLine(G.GATHER_TOOL[self.skill] and pname .. " tool: it counts as carried, without taking bag space."
 				or pname .. " tool: it counts for the recipes that need it.", 1, 0.82, 0, true)
 		end
+		local better = G.KnowsSources() and G.NextItem(self.skill, self.slot)
+		if better and better.c and better.c.craft then
+			local name, quality = G.ItemName(better)
+			GameTooltip:AddLine("You can use a better one:", 1, 0.82, 0)
+			GameTooltip:AddLine(name, RPF.QualityColor(quality))
+			GameTooltip:AddLine(string.format("Made with %s (%d)", professionName(better.c.craft.skill), better.c.craft.rank), 0.85, 0.82, 0.76)
+		end
 		GameTooltip:AddLine("Right-click to put it back in your bags.", 0.5, 0.5, 0.5)
 	elseif self.skill == G.FISHING and self.slot == G.LURE then
 		GameTooltip:SetText("Lure slot")
@@ -631,14 +747,17 @@ local function slotEnter(self)
 			.. "and lures and lines go on it.", 1, 1, 1, true)
 	else
 		GameTooltip:SetText(self.slot == G.TOOL and "Tool slot" or (kind and (kind .. " slot")) or "Accessory slot")
-		if kind then
+		if addSlotItems(self.skill, self.slot) then
+			GameTooltip:AddLine("Drag it here, or right-click it in your bags.", 0.7, 0.7, 0.7, true)
+		elseif kind then
 			GameTooltip:AddLine(string.format("Drag %s accessory here: %s.", pname, kind:lower()), 1, 1, 1, true)
 		else
 			GameTooltip:AddLine(string.format(self.slot == G.TOOL and "Drag a %s tool here." or "Drag a %s accessory here.", pname),
 				1, 1, 1, true)
 		end
-		GameTooltip:AddLine("A tool a recipe needs (a second one, say) fits in any slot and counts from there. "
-			.. "Right-click profession equipment in your bags to put it on.", 0.7, 0.7, 0.7, true)
+		if self.skill ~= G.GARDENING then
+			GameTooltip:AddLine("A tool a recipe needs (a second one, say) fits in any slot and counts from there.", 0.7, 0.7, 0.7, true)
+		end
 		if G.GATHER_TOOL[self.skill] and RPF.Has(RPF.HELLO_GEAR_GATHER) then
 			GameTooltip:AddLine(string.format("A %s goes in any slot too: it counts as carried.", G.GATHER_TOOL[self.skill]),
 				0.7, 0.7, 0.7, true)
@@ -657,6 +776,9 @@ local function slotEnter(self)
 			if t[s.key] > 0 then GameTooltip:AddLine(G.StatText(s, t[s.key], self.skill), 0.31, 0.76, 0.97, true) end
 		end
 	end
+	if self.onPick and G.KnowsSources() then
+		GameTooltip:AddLine(self.skill == G.FISHING and "Click to see where to get one." or "Click for the materials and how to get them.", 0.5, 0.5, 0.5)
+	end
 	if G.AccountWide() then GameTooltip:AddLine("Shared by every character on your account.", 0.5, 0.5, 0.5, true) end
 	RPF.ShowItemTooltip(self)
 end
@@ -673,12 +795,13 @@ local function slotButton(parent, size)
 	b:SetScript("OnReceiveDrag", dropOn)
 	b:SetScript("OnClick", function (self, button)
 		if dropOn(self) then return end
-		if not self.entry then return end
 		if button == "RightButton" then
-			G.Unequip(self.skill, self.slot)
+			if self.entry then G.Unequip(self.skill, self.slot) end
 		elseif IsModifiedClick("CHATLINK") then
-			local info = RPF.Item(self.entry)
+			local info = self.entry and RPF.Item(self.entry)
 			if info and info.link then ChatEdit_InsertLink(info.link) end
+		elseif self.onPick then
+			self.onPick(self.skill, self.slot)
 		end
 	end)
 	b:SetScript("OnEnter", slotEnter)
@@ -688,14 +811,15 @@ end
 
 -- A row of a profession's slot buttons, `size` square and `gap` apart. strip:SetSkill(skill)
 -- shows that profession's (hidden for one without gear, or a realm without it); it redraws
--- itself when the gear changes. Its width follows the number of slots.
-function G.CreateStrip(parent, size, gap)
+-- itself when the gear changes. Its width follows the number of slots. onPick(skill, slot): what
+-- a left click does.
+function G.CreateStrip(parent, size, gap, onPick)
 	local strip = CreateFrame("Frame", nil, parent)
 	strip:SetSize(3 * size + 2 * gap, size)
 	strip.buttons = {}
 	for i = 1, 3 do
 		local b = slotButton(strip, size)
-		b.slot = i - 1
+		b.slot, b.onPick = i - 1, onPick
 		b:SetPoint("LEFT", strip, "LEFT", (i - 1) * (size + gap), 0)
 		strip.buttons[i] = b
 	end

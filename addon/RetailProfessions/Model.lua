@@ -397,6 +397,23 @@ local RENAMED = {
 	end,
 }
 
+-- Tools for professions sit together in a group of their own, first in the list: profession
+-- equipment (the server's catalog) and the game's own craftable ones, whatever slot or category
+-- the game files them under.
+M.TOOL_GROUP = "Professions"
+local STOCK_TOOLS = {}
+for _, id in ipairs({
+	6217, 6338, 11128, 11144, 16206, 25843, 25844, 25845, 41741, 41745, -- the plain rods, Copper to Titanium
+	6218, 6339, 11130, 11145, 16207, 22461, 22462, 22463, 44451, 44452, -- the runed rods
+	6219, 10498, 40772, -- Arclight Spanner, Gyromatic Micro-Adjustor, Gnomish Army Knife
+	40892, 40893, 5956, 2901, 7005, -- Hammer Pick, Bladed Pickaxe, Blacksmith Hammer, Mining Pick, Skinning Knife
+	9149, 15846, 20815, 20824, 39505, -- Philosopher's Stone, Salt Shaker, Jeweler's Kit, Simple Grinder, Virtuoso Inking Set
+}) do STOCK_TOOLS[id] = true end
+
+local function isTool(r)
+	return r.item and (STOCK_TOOLS[r.item] or RPF.gear.catalog[r.item]) and true or false
+end
+
 local subclassOf = {} -- item -> its subclass's name, once the client has it
 
 local function category(r)
@@ -422,7 +439,9 @@ function M.AssignGroups(recipes, unlearned)
 		for _, r in ipairs(list) do
 			local name
 			r.slotRank, r.waiting = nil, nil
-			if r.slot and not NOT_WORN[r.slot] then
+			if isTool(r) then
+				name = M.TOOL_GROUP
+			elseif r.slot and not NOT_WORN[r.slot] then
 				name, r.slotRank = M.SlotName(r.slot), SLOT_RANK[r.slot] or #M.SLOT_ORDER + 1
 			else
 				name = category(r)
@@ -444,7 +463,7 @@ function M.Regroup()
 	return M.AssignGroups(M.recipes, M.unlearned) ~= before
 end
 
--- The groups in list order: slots in paper-doll order, then the categories as the client lists
+-- The groups in list order: tools for professions, slots in paper-doll order, then the categories as the client lists
 -- them (ones only unlearned recipes have after those), Other last. In each, the learned recipes
 -- in the client's order, then the unlearned, lowest skill first (M.unlearned is sorted so).
 -- state = { unlearned, learnableOnly, learnAhead, revealed }
@@ -477,7 +496,13 @@ function M.Groups(state)
 	local out, other = {}, nil
 	for _, g in ipairs(slotted) do table.insert(out, g) end
 	for _, g in ipairs(others) do
-		if g.name == (OTHER or "Other") then other = g else table.insert(out, g) end
+		if g.name == M.TOOL_GROUP then
+			table.insert(out, 1, g)
+		elseif g.name == (OTHER or "Other") then
+			other = g
+		else
+			table.insert(out, g)
+		end
 	end
 	if other then table.insert(out, other) end
 	return out
