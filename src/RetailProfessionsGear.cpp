@@ -164,6 +164,7 @@ namespace RetailProfessions::Gear
             uint16 skillBonus = 0;
             std::array<uint8, STAT_COUNT> stats{};
             uint32 countsAs = 0;
+            std::string craft; // ",<skill line>,<recipe spell>,<skill>,<reagent>*<count>/...", empty when nothing makes it
         };
 
         std::unordered_map<uint32, GearRow> sGear; // by item entry
@@ -956,6 +957,27 @@ namespace RetailProfessions::Gear
         }
 #endif
 
+        // How each gear item is made, for GC. Of several recipes, the one at the lowest skill.
+        std::unordered_map<uint32, uint32> madeAt;
+        for (Layout const& layout : LAYOUTS)
+            for (SkillLineAbilityEntry const* ability : GetSkillLineAbilitiesBySkillLine(layout.skill))
+            {
+                SpellInfo const* info = sSpellMgr->GetSpellInfo(ability->Spell);
+                if (!info || info->Effects[EFFECT_0].Effect != SPELL_EFFECT_CREATE_ITEM)
+                    continue;
+                uint32 entry = info->Effects[EFFECT_0].ItemType;
+                auto itr = sGear.find(entry);
+                uint32 rank = std::max<uint32>(1, ability->MinSkillLineRank);
+                if (itr == sGear.end() || (madeAt.count(entry) && madeAt[entry] <= rank))
+                    continue;
+                std::string reagents;
+                for (uint8 i = 0; i < MAX_SPELL_REAGENTS; ++i)
+                    if (info->Reagent[i] > 0 && info->ReagentCount[i])
+                        reagents += Acore::StringFormat("{}{}*{}", reagents.empty() ? "" : "/", info->Reagent[i], info->ReagentCount[i]);
+                madeAt[entry] = rank;
+                itr->second.craft = Acore::StringFormat(",{},{},{},{}", layout.skill, info->Id, rank, reagents.empty() ? "-" : reagents);
+            }
+
         // Every trade skill spell's tools, and Mining's and Skinning's, then cleared: the module
         // checks them itself.
         bool clear = GetConfig().gear;
@@ -1158,10 +1180,10 @@ namespace RetailProfessions::Gear
         for (auto const& [entry, row] : sGear)
         {
             ItemTemplate const* proto = sObjectMgr->GetItemTemplate(entry);
-            rows.push_back(Acore::StringFormat("{},{},{},{},{},{},{},{},{},{},{},{}", entry, row.skill, row.slot, row.skillBonus,
+            rows.push_back(Acore::StringFormat("{},{},{},{},{},{},{},{},{},{},{},{}{}", entry, row.skill, row.slot, row.skillBonus,
                 row.stats[STAT_MULTICRAFT], row.stats[STAT_RESOURCEFULNESS], row.stats[STAT_SPEED],
                 row.stats[STAT_FINESSE], row.stats[STAT_PERCEPTION], row.stats[STAT_DEFTNESS],
-                proto ? proto->RequiredSkill : 0, proto ? proto->RequiredSkillRank : 0));
+                proto ? proto->RequiredSkill : 0, proto ? proto->RequiredSkillRank : 0, row.craft));
         }
         SendRows(player, "GCD:" + req, rows);
         Send(player, Acore::StringFormat("GCE:{}:{}", req, rows.size()));

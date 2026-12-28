@@ -10,7 +10,8 @@
 --     sortable by profit, by what your materials make in all, by how many you can make and by
 --     how well it sells,
 --   * Equipment: a card for every profession you know that takes gear (Gear.lua), gathering ones
---     and Fishing too, with its slots and what they give. Only on a realm with HELLO_GEAR.
+--     and Fishing too, with its slots, and under them what the slots could have next and who makes
+--     it. Only on a realm with HELLO_GEAR.
 --
 -- The client only lists the recipes of the profession that's open, so each visit to a profession
 -- leaves a note of the recipes you know (and their cooldowns) per character; the server's recipe
@@ -35,7 +36,7 @@ local PROF_ROWS, PROF_HEIGHT = 12, 32
 local TODO_ROWS, TODO_HEIGHT = 11, 36
 local CRAFT_ROWS, CRAFT_HEIGHT = 20, 18
 -- Equipment's cards: two to a row, each a profession's slots.
-local CARD_ROWS, CARD_HEIGHT, CARD_GAP = 6, 60, 6
+local CARD_HEIGHT, CARD_GAP = 60, 6
 
 -- The views, as their tabs, pages and titles show them. `gear`: only while the realm has
 -- profession equipment.
@@ -45,7 +46,7 @@ H.VIEWS = {
 	profit = { title = "Profit", icon = "Interface\\Icons\\INV_Misc_Coin_02",
 		tip = "Your most profitable crafts at today's auction prices, across every profession." },
 	equipment = { title = "Equipment", icon = "Interface\\Icons\\Ability_Repair", gear = true,
-		tip = "Your profession tools and accessories, gathering and Fishing included: what's on and what it gives." },
+		tip = "Your profession tools and accessories, gathering and Fishing included: what's on, what to get next and who makes it." },
 }
 H.ORDER = { "training", "profit", "equipment" }
 local HOME_ICON = H.VIEWS.training.icon
@@ -876,6 +877,8 @@ function H.Run(action)
 		R.SetView(action.code)
 	elseif action.spell then
 		openRecipe(action)
+		-- Not listed yet: unlearned recipes come from the server the first time.
+		if not M.bySpell[action.spell] then H.Pend(action) end
 	else
 		R.SetView(nil)
 	end
@@ -1424,8 +1427,9 @@ end
 
 -----------------------------------------
 -- Equipment: a card for every profession you know that takes gear (Gear.lua), two to a row:
--- its rank, its slots and what they give. Herbalism, Skinning and Fishing have no window of
--- their own, so this is where theirs go on.
+-- its rank and its slots. Herbalism, Skinning and Fishing have no window of their own, so this is
+-- where theirs go on. Under the cards, what your slots could have next, by who makes it, or, after
+-- a click on a slot, everything that goes in it and how to get it. The whole page scrolls.
 
 local equipPane = RPF.CreateInset(equipmentPanel)
 equipPane:SetAllPoints(equipmentPanel)
@@ -1433,7 +1437,6 @@ paneTitle(equipPane, "Profession Equipment")
 
 local equipHint = equipPane:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 equipHint:SetPoint("TOPRIGHT", equipPane, "TOPRIGHT", -12, -11)
-equipHint:SetText("Drag gear onto a slot or right-click it in your bags. Right-click a slot to take it off.")
 
 local equipEmpty = equipPane:CreateFontString(nil, "OVERLAY", "GameFontDisable")
 equipEmpty:SetPoint("TOP", equipPane, "TOP", 0, -60)
@@ -1446,96 +1449,618 @@ local CARD_BACKDROP = {
 	insets = { left = 3, right = 3, top = 3, bottom = 3 },
 }
 
-local equipList = {}
 local equipScrollName = RPF.UniqueName("HomeEquipScroll")
-local equipScroll = CreateFrame("ScrollFrame", equipScrollName, equipPane, "FauxScrollFrameTemplate")
+local equipScroll = CreateFrame("ScrollFrame", equipScrollName, equipPane, "UIPanelScrollFrameTemplate")
 equipScroll:SetPoint("TOPLEFT", equipPane, "TOPLEFT", 4, -30)
 equipScroll:SetPoint("BOTTOMRIGHT", equipPane, "BOTTOMRIGHT", -26, 6)
-local drawEquipment
-equipScroll:SetScript("OnVerticalScroll", function (self, offset)
-	FauxScrollFrame_OnVerticalScroll(self, offset, CARD_HEIGHT + CARD_GAP, function () drawEquipment() end)
-end)
+-- The bar goes when everything fits, as the lists' do.
+equipScroll.scrollBarHideable = true
+local equipPage = CreateFrame("Frame", nil, equipScroll)
+equipPage:SetSize(100, 100)
+equipScroll:SetScrollChild(equipPage)
 RPF.SkinScrollBar(equipScroll, equipScrollName)
 
-local function equipCard(parent)
-	local card = CreateFrame("Frame", nil, parent)
-	card:SetHeight(CARD_HEIGHT)
-	card:SetBackdrop(CARD_BACKDROP)
-	card:SetBackdropColor(0, 0, 0, 0.45)
-	card:SetBackdropBorderColor(0.6, 0.5, 0.3, 0.9)
-	card.icon = card:CreateTexture(nil, "ARTWORK")
-	card.icon:SetSize(38, 38)
-	card.icon:SetPoint("LEFT", card, "LEFT", 10, 0)
-	card.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-	card.gear = RPF.Gear.CreateStrip(card, 34, 5)
-	card.gear:SetPoint("RIGHT", card, "RIGHT", -10, 0)
-	-- The name over the Skills tab's bar with the rank inside it; the slots say the rest.
-	card.name = card:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-	card.name:SetPoint("TOPLEFT", card.icon, "TOPRIGHT", 10, -1)
-	card.name:SetPoint("RIGHT", card.gear, "LEFT", -12, 0)
-	card.name:SetJustifyH("LEFT")
-	card.name:SetWordWrap(false)
-	card.bar = RPF.SkillTabBar(card)
-	card.bar:SetPoint("BOTTOMLEFT", card.icon, "BOTTOMRIGHT", 12, 2)
-	if not card.bar.fixedWidth then card.bar:SetPoint("RIGHT", card.gear, "LEFT", -16, 0) end
-	card:Hide()
-	return card
-end
-
--- A row of two cards, the left one to the middle of the pane and the right one from it.
+local drawEquipment
+local equipPick -- the slot clicked: { skill, slot }, nil for the list of what to get
 local cardRows = {}
-local function cardRow(i)
-	local y = -(i - 1) * (CARD_HEIGHT + CARD_GAP)
-	local row = { equipCard(equipPane), equipCard(equipPane) }
-	row[1]:SetPoint("TOPLEFT", equipScroll, "TOPLEFT", 4, y)
-	row[1]:SetPoint("RIGHT", equipScroll, "CENTER", -CARD_GAP / 2, 0)
-	row[2]:SetPoint("TOPLEFT", equipScroll, "TOP", CARD_GAP / 2, y)
-	row[2]:SetPoint("RIGHT", equipScroll, "RIGHT", -2, 0)
-	return row
-end
-for i = 1, CARD_ROWS do cardRows[i] = cardRow(i) end
+local equipRows, equipBoxes, itemBoxes = {}, {}, {}
 
-local function drawCard(card, known)
-	card.known = known
-	if not known then
-		card.gear:SetSkill(nil)
+do
+	local G = RPF.Gear
+	local ROW, HEAD, PAD, GAP = 34, 24, 6, 6 -- the list: a line, a box's heading, its edges, between boxes
+	local GOLD, GREEN, GREY = "|cffffd100", "|cff1eff00", "|cffd8d2c4"
+
+	local function pick(skill, slot)
+		if not G.KnowsSources() then return end
+		equipPick = skill and { skill, slot } or nil
+		drawEquipment(true)
+	end
+	H.PickSlot = pick
+
+	local function box(parent)
+		local f = CreateFrame("Frame", nil, parent)
+		f:SetBackdrop(CARD_BACKDROP)
+		f:SetBackdropColor(0, 0, 0, 0.45)
+		f:SetBackdropBorderColor(0.6, 0.5, 0.3, 0.9)
+		return f
+	end
+
+	-- Marks on a card's slots: a plus where there's something better to get, a glow on the picked one.
+	local function markSlots(card)
+		local skill = card.gear.skill
+		for _, b in ipairs(card.gear.buttons) do
+			if not b.plus then
+				-- A frame of their own: the slot's frame art would cover them.
+				local marks = CreateFrame("Frame", nil, b)
+				marks:SetAllPoints(b)
+				marks:SetFrameLevel(b:GetFrameLevel() + 2)
+				b.plus = marks:CreateTexture(nil, "OVERLAY")
+				b.plus:SetTexture("Interface\\Buttons\\UI-PlusButton-Up")
+				b.plus:SetSize(16, 16)
+				b.plus:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -1, 1)
+				b.glow = marks:CreateTexture(nil, "ARTWORK")
+				b.glow:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+				b.glow:SetBlendMode("ADD")
+				b.glow:SetVertexColor(1, 0.82, 0)
+				b.glow:SetSize(66, 66)
+				b.glow:SetPoint("CENTER", b, "CENTER")
+			end
+			local on = skill and G.KnowsSources() and b:IsShown()
+			if on and G.NextItem(skill, b.slot) then b.plus:Show() else b.plus:Hide() end
+			if on and equipPick and equipPick[1] == skill and equipPick[2] == b.slot then b.glow:Show() else b.glow:Hide() end
+		end
+	end
+
+	local function equipCard()
+		local card = box(equipPage)
+		card:SetHeight(CARD_HEIGHT)
+		card.icon = card:CreateTexture(nil, "ARTWORK")
+		card.icon:SetSize(38, 38)
+		card.icon:SetPoint("LEFT", card, "LEFT", 10, 0)
+		card.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+		card.gear = G.CreateStrip(card, 34, 5, pick)
+		card.gear:SetPoint("RIGHT", card, "RIGHT", -10, 0)
+		-- The name over the Skills tab's bar with the rank inside it; the slots say the rest.
+		card.name = card:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+		card.name:SetPoint("TOPLEFT", card.icon, "TOPRIGHT", 10, -1)
+		card.name:SetPoint("RIGHT", card.gear, "LEFT", -12, 0)
+		card.name:SetJustifyH("LEFT")
+		card.name:SetWordWrap(false)
+		card.bar = RPF.SkillTabBar(card)
+		card.bar:SetPoint("BOTTOMLEFT", card.icon, "BOTTOMRIGHT", 12, 2)
+		if not card.bar.fixedWidth then card.bar:SetPoint("RIGHT", card.gear, "LEFT", -16, 0) end
 		card:Hide()
-		return
+		return card
 	end
-	local p = known.profession
-	card.icon:SetTexture(p.texture)
-	card.name:SetText(p.localName)
-	card.bar:SetMinMaxValues(0, math.max(1, known.maxRank))
-	card.bar:SetValue(known.baseRank)
-	card.bar:SetShade(known.baseRank >= known.maxRank)
-	card.bar.Caption:SetText(RPF.SkillRankText(known.baseRank, known.rank - known.baseRank, known.maxRank))
-	card.gear:SetSkill(p.id)
-	card:Show()
-end
 
-function drawEquipment()
-	equipList = RPF.Gear.Enabled() and RPF.Gear.Known() or {}
-	local rows = math.ceil(#equipList / 2)
-	local shown = fitRows(equipScroll, cardRows, CARD_ROWS, CARD_HEIGHT + CARD_GAP, cardRow)
-	FauxScrollFrame_Update(equipScroll, rows, shown, CARD_HEIGHT + CARD_GAP)
-	local offset = FauxScrollFrame_GetOffset(equipScroll)
-	for i, row in ipairs(cardRows) do
-		local first = (offset + i - 1) * 2 + 1
-		local on = i <= shown
-		drawCard(row[1], on and equipList[first] or nil)
-		drawCard(row[2], on and equipList[first + 1] or nil)
+	-- A row of two cards, the left one to the middle of the page and the right one from it.
+	local function cardRow(i)
+		local y = -(i - 1) * (CARD_HEIGHT + CARD_GAP)
+		local row = { equipCard(), equipCard() }
+		row[1]:SetPoint("TOPLEFT", equipPage, "TOPLEFT", 4, y)
+		row[1]:SetPoint("RIGHT", equipPage, "CENTER", -CARD_GAP / 2, 0)
+		row[2]:SetPoint("TOPLEFT", equipPage, "TOP", CARD_GAP / 2, y)
+		row[2]:SetPoint("RIGHT", equipPage, "RIGHT", -2, 0)
+		return row
 	end
-	if not RPF.Gear.Enabled() then
-		equipEmpty:SetText("Profession equipment is turned off on this realm.")
-		equipEmpty:Show()
-	elseif #equipList == 0 then
-		equipEmpty:SetText("You don't know a profession that takes equipment.")
-		equipEmpty:Show()
-	else
-		equipEmpty:Hide()
+
+	local function drawCard(card, known)
+		card.known = known
+		if not known then
+			card.gear:SetSkill(nil)
+			card:Hide()
+			return
+		end
+		local p = known.profession
+		card.icon:SetTexture(p.texture)
+		card.name:SetText(p.localName)
+		card.bar:SetMinMaxValues(0, math.max(1, known.maxRank))
+		card.bar:SetValue(known.baseRank)
+		card.bar:SetShade(known.baseRank >= known.maxRank)
+		card.bar.Caption:SetText(RPF.SkillRankText(known.baseRank, known.rank - known.baseRank, known.maxRank))
+		card.gear:SetSkill(p.id)
+		card:Show()
+		markSlots(card)
 	end
-	equipHint:SetText(RPF.Gear.AccountWide() and "Shared by your account. Drag gear onto a slot, right-click a slot to take it off."
-		or "Drag gear onto a slot or right-click it in your bags. Right-click a slot to take it off.")
+
+	-- What to get next, under the cards ------------------------------------------------------------
+
+	local function slotName(skill, slot)
+		if skill == G.FISHING then return slot == G.LURE and "Fishing lures" or "Fishing rod" end
+		if skill == G.GARDENING and slot == G.TOOL then return "Gardening watering can" end
+		return G.ProfessionName(skill) .. " " .. (G.KindName(skill, slot) or (slot == G.TOOL and "tool") or "accessory"):lower()
+	end
+
+	-- Whether you can make a recipe now. Equipment's come by themselves at their skill; the garden's
+	-- Grafting Knife is taught by plans, so that takes having seen it in the window.
+	local function canMake(item)
+		local craft = item.c and item.c.craft
+		if not craft or (G.SkillOf(craft.skill) or 0) < craft.rank then return false end
+		return item.c.skill ~= G.GARDENING or knows(craft.skill, craft.spell)
+	end
+
+	-- The groups of the list: { title, note, order, rows = { { item, skill, slot, empty, right } } }.
+	local function nextGroups()
+		local byKey, out = {}, {}
+		local function put(key, order, title, row)
+			local g = byKey[key]
+			if not g then
+				g = { title = title, order = order, rows = {} }
+				byKey[key] = g
+				table.insert(out, g)
+			end
+			table.insert(g.rows, row)
+		end
+		local empties, upgrades = 0, 0
+		for _, known in ipairs(G.Known()) do
+			local skill = known.profession.id
+			for slot = 0, (G.SlotCount(skill) or 0) - 1 do
+				local item, empty = G.NextItem(skill, slot)
+				if item then
+					if empty then empties = empties + 1 else upgrades = upgrades + 1 end
+					local craft = item.c and item.c.craft
+					local row = { item = item, skill = skill, slot = slot, empty = empty, rank = craft and craft.rank or 0,
+						right = craft and (G.ProfessionName(craft.skill) .. " " .. craft.rank) or item.vendor or "" }
+					if (GetItemCount(item.entry) or 0) > 0 then
+						row.right = skill == G.FISHING and "Drag it onto the slot" or "Right-click it to put it on"
+						put("bags", 1, GREEN .. "Already in your bags|r", row)
+					elseif canMake(item) then
+						put("make", 2, GREEN .. "You can make these|r", row)
+					elseif craft and G.SkillOf(craft.skill) then
+						put("own" .. craft.skill, 3, string.format("Your %s, at a higher skill", G.ProfessionName(craft.skill)), row)
+					elseif craft then
+						put("by" .. craft.skill, 4, "Ask " .. G.CrafterName(craft.skill), row)
+					else
+						put("vendor", 5, "Sold by vendors", row)
+					end
+				end
+			end
+		end
+		for _, g in ipairs(out) do
+			table.sort(g.rows, function (a, b)
+				if a.rank ~= b.rank then return a.rank < b.rank end
+				if a.skill ~= b.skill then return a.skill < b.skill end
+				return a.slot < b.slot
+			end)
+			if g.order == 4 and #g.rows > 1 then g.note = "One crafter makes all " .. #g.rows end
+		end
+		-- The most useful crafter to ask comes first.
+		table.sort(out, function (a, b)
+			if a.order ~= b.order then return a.order < b.order end
+			if #a.rows ~= #b.rows then return #a.rows > #b.rows end
+			return a.title < b.title
+		end)
+		return out, empties, upgrades
+	end
+
+	local function boxHeight(rows) return HEAD + rows * ROW + PAD end
+
+	-- Two columns as even as they get, read down the left one and on in the right: every place to
+	-- break is tried, inside a group too (it goes on under its heading on the right), though a group
+	-- is only cut when that saves more than a line.
+	local function columns(groups)
+		local function height(from, to, skip, take)
+			local h = 0
+			for i = from, to do
+				local n = #groups[i].rows
+				if i == from then n = n - skip end
+				if i == to and take then n = take - (i == from and skip or 0) end
+				if n > 0 then h = h + boxHeight(n) + GAP end
+			end
+			return h
+		end
+		local best, atGroup, atRow
+		for i = 1, #groups do
+			for k = 1, #groups[i].rows do
+				local cut = k < #groups[i].rows
+				local cost = math.max(height(1, i, 0, k), height(i, #groups, k)) + (cut and ROW + 1 or 0)
+				if not best or cost < best then best, atGroup, atRow = cost, i, k end
+			end
+		end
+		local left, right = {}, {}
+		for i, g in ipairs(groups) do
+			local n = i < atGroup and #g.rows or i == atGroup and atRow or 0
+			if n > 0 then table.insert(left, { group = g, from = 1, to = n }) end
+			if n < #g.rows then table.insert(right, { group = g, from = n + 1, to = #g.rows, more = n > 0 }) end
+		end
+		return left, right
+	end
+	H.EquipColumns = columns -- for the smoke test
+
+	local function rowEnter(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:SetHyperlink("item:" .. self.row.item.entry)
+		GameTooltip:AddLine("Click for the materials and how to get it.", 0.5, 0.5, 0.5)
+		RPF.ShowItemTooltip(self)
+	end
+
+	local function listRow(i)
+		local row = equipRows[i]
+		if row then return row end
+		row = CreateFrame("Button", nil, equipPage)
+		row:SetHeight(ROW)
+		rowHighlight(row)
+		row.icon = RPF.CreateItemButton(row, 26)
+		row.icon:EnableMouse(false)
+		row.icon:SetPoint("LEFT", row, "LEFT", 4, 0)
+		row.right = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		row.right:SetPoint("RIGHT", row, "RIGHT", -6, 0)
+		row.right:SetJustifyH("RIGHT")
+		row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+		row.name:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 8, 0)
+		row.name:SetPoint("RIGHT", row.right, "LEFT", -6, 0)
+		row.name:SetJustifyH("LEFT")
+		row.name:SetWordWrap(false)
+		row.sub = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		row.sub:SetPoint("BOTTOMLEFT", row.icon, "BOTTOMRIGHT", 8, 0)
+		row.sub:SetPoint("RIGHT", row.right, "LEFT", -6, 0)
+		row.sub:SetJustifyH("LEFT")
+		row.sub:SetWordWrap(false)
+		row:SetScript("OnEnter", rowEnter)
+		row:SetScript("OnLeave", RPF.HideItemTooltip)
+		row:SetScript("OnClick", function (self)
+			if IsModifiedClick("CHATLINK") then
+				local info = RPF.Item(self.row.item.entry)
+				if info and info.link then ChatEdit_InsertLink(info.link) end
+			else
+				pick(self.row.skill, self.row.slot)
+			end
+		end)
+		equipRows[i] = row
+		return row
+	end
+
+	local function listBox(i)
+		local b = equipBoxes[i]
+		if b then return b end
+		b = box(equipPage)
+		b.title = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+		b.title:SetPoint("TOPLEFT", b, "TOPLEFT", 10, -7)
+		b.note = b:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+		b.note:SetPoint("TOPRIGHT", b, "TOPRIGHT", -10, -8)
+		equipBoxes[i] = b
+		return b
+	end
+
+	local function placeColumn(parts, right, y, state)
+		for _, part in ipairs(parts) do
+			state.box = state.box + 1
+			local b, rows = listBox(state.box), part.to - part.from + 1
+			b:ClearAllPoints()
+			if right then
+				b:SetPoint("TOPLEFT", equipPage, "TOP", CARD_GAP / 2, y)
+				b:SetPoint("RIGHT", equipPage, "RIGHT", -2, 0)
+			else
+				b:SetPoint("TOPLEFT", equipPage, "TOPLEFT", 4, y)
+				b:SetPoint("RIGHT", equipPage, "CENTER", -CARD_GAP / 2, 0)
+			end
+			b:SetHeight(boxHeight(rows))
+			b.title:SetText(part.group.title .. (part.more and " (continued)" or ""))
+			b.note:SetText(not part.more and part.group.note or "")
+			b:Show()
+			for i = part.from, part.to do
+				state.row = state.row + 1
+				local row, data = listRow(state.row), part.group.rows[i]
+				local name, quality = G.ItemName(data.item)
+				row.row = data
+				row:ClearAllPoints()
+				row:SetPoint("TOPLEFT", b, "TOPLEFT", 4, -HEAD - (i - part.from) * ROW)
+				row:SetPoint("RIGHT", b, "RIGHT", -4, 0)
+				row:SetFrameLevel(b:GetFrameLevel() + 1)
+				row.icon:SetItem(RPF.ItemIcon(data.item.entry) or "Interface\\Icons\\INV_Misc_QuestionMark", quality)
+				row.name:SetText(name)
+				row.name:SetTextColor(RPF.QualityColor(quality))
+				row.sub:SetText(GREY .. slotName(data.skill, data.slot) .. (data.empty and "" or ", an upgrade") .. "|r")
+				row.right:SetText(GREY .. data.right .. "|r")
+				row:Show()
+			end
+			y = y - boxHeight(rows) - GAP
+		end
+		return y
+	end
+
+	-- "Mining gets new equipment at skill 225 (you're at 209).": the nearest skill that opens more.
+	local function nextTier()
+		local best, bestAt, bestRank
+		for _, known in ipairs(G.Known()) do
+			local skill, rank = known.profession.id, known.baseRank
+			for slot = 0, (G.SlotCount(skill) or 0) - 1 do
+				for _, item in ipairs(skill ~= G.FISHING and G.SlotItems(skill, slot) or {}) do
+					local at = item.c.reqRank
+					local reachable = not (RPF.skillCap and (at > RPF.skillCap or item.c.craft and item.c.craft.rank > RPF.skillCap))
+					if at > rank and reachable and (not best or at - rank < bestAt - bestRank) then
+						best, bestAt, bestRank = skill, at, rank
+					end
+				end
+			end
+		end
+		return best and string.format("%sNext:|r %s gets new equipment at skill %d (you're at %d).", GOLD,
+			G.ProfessionName(best), bestAt, bestRank) or ""
+	end
+
+	-- A slot's items, one box each ------------------------------------------------------------------
+
+	local function itemEnter(self, owner)
+		if not self.entry then return end
+		GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+		GameTooltip:SetHyperlink("item:" .. self.entry)
+		clickHint(self.action)
+		RPF.ShowItemTooltip(owner)
+	end
+
+	local function openEnter(_, owner)
+		GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+		GameTooltip:SetText("Open recipe")
+		GameTooltip:AddLine("Goes to the recipe in your own profession.", 1, 1, 1, true)
+		GameTooltip:Show()
+	end
+
+	local function itemBox(i)
+		local b = itemBoxes[i]
+		if b then return b end
+		b = box(equipPage)
+		-- The icon and the name are one button: it opens the recipe, as Open Recipe does.
+		b.head = CreateFrame("Button", nil, b)
+		b.head:SetPoint("TOPLEFT", b, "TOPLEFT", 6, -8)
+		b.head:SetHeight(42)
+		withSecure(b.head, "RetailProfessionsEquipItem" .. i, itemEnter)
+		b.icon = RPF.CreateItemButton(b.head, 34)
+		b.icon:EnableMouse(false)
+		b.icon:SetPoint("TOPLEFT", b, "TOPLEFT", 12, -12)
+		b.name = b.head:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+		b.name:SetPoint("TOPLEFT", b.icon, "TOPRIGHT", 10, -2)
+		b.name:SetPoint("RIGHT", b, "RIGHT", -10, 0)
+		b.name:SetJustifyH("LEFT")
+		b.need = b.head:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		b.need:SetPoint("TOPLEFT", b.name, "BOTTOMLEFT", 0, -4)
+		b.body = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		b.body:SetPoint("TOPLEFT", b, "TOPLEFT", 12, -56)
+		b.body:SetJustifyH("LEFT")
+		b.body:SetJustifyV("TOP")
+		b.body:SetSpacing(3)
+		b.open = RPF.CreateButton(b, "Open Recipe", 100, 22)
+		b.open:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 10, 10)
+		withSecure(b.open, "RetailProfessionsEquipOpen" .. i, openEnter)
+		b.shop = RPF.CreateButton(b, "Add to Shopping List", 140, 22)
+		b.shop:SetScript("OnClick", function (self)
+			local n = RPF.AddToShoppingList(self.recipe, 1, IsShiftKeyDown())
+			RPF.Print(n > 0 and string.format("%d material%s for %s added to your shopping list.", n, n == 1 and "" or "s", self.recipe.name)
+				or "You have those materials, or they're on your shopping list already.")
+		end)
+		itemBoxes[i] = b
+		return b
+	end
+
+	-- What the box says under the name: the stats, who makes it, and the materials.
+	local function itemText(skill, item)
+		local c, lines = item.c, {}
+		local function add(text) table.insert(lines, text) end
+		if c.skillBonus > 0 then add(string.format("%s+%d %s skill|r", GREEN, c.skillBonus, G.ProfessionName(skill))) end
+		for _, s in ipairs(G.STATS) do
+			if c[s.key] > 0 then add(GREEN .. G.StatText(s, c[s.key], skill) .. "|r") end
+		end
+		if G.SHEARS[item.entry] then add(string.format("%sSeed chance +%d%%|r", GREEN, G.SHEARS[item.entry])) end
+		if #lines > 0 then add(" ") end
+		local craft = c.craft
+		if not craft then
+			add(GOLD .. (item.entry == G.WATERING_CAN and "Sold by the Guild Botanist|r" or "Not made by a profession|r"))
+			return table.concat(lines, "\n")
+		end
+		local pname, mine = G.ProfessionName(craft.skill), G.SkillOf(craft.skill)
+		add(string.format("%sMade with %s (%d)|r", GOLD, pname, craft.rank))
+		if canMake(item) then
+			add(GREEN .. "You can make this now.|r")
+		elseif mine and mine >= craft.rank then
+			add("You can make this once you've learned it from its plans.")
+		elseif mine then
+			add(string.format("You can make this at %s %d. You're at %d.", pname, craft.rank, mine))
+		else
+			add(string.format("You don't have %s: ask %s, or look on the auction house.", pname, G.CrafterName(craft.skill)))
+		end
+		add(" ")
+		add(GOLD .. "Materials|r")
+		local parts = {}
+		for _, rg in ipairs(craft.reagents) do
+			local info = RPF.Item(rg.id)
+			table.insert(parts, string.format("%d %s", rg.n, info and info.name or "..."))
+		end
+		add(#parts > 0 and table.concat(parts, ", ") or "None")
+		return table.concat(lines, "\n")
+	end
+
+	local FISHING_TEXT = {
+		[0] = "Fishing suppliers sell the basic pole. Better ones, with a fishing bonus of their own, come from quests, "
+			.. "vendors and drops. Any fishing pole goes in this slot.",
+		[1] = "Fishing suppliers sell the basic lure. Stronger ones need more Fishing skill. Any stack of lures goes in this "
+			.. "slot, and one goes on your rod when you cast without one.",
+	}
+
+	local function drawItem(b, skill, slot, item, width)
+		local name, quality = G.ItemName(item)
+		local info = RPF.Item(item.entry)
+		b.head.entry, b.head.link = item.entry, info and info.link
+		b.head:SetWidth(width - 12)
+		b.icon:SetItem(RPF.ItemIcon(item.entry) or "Interface\\Icons\\INV_Misc_QuestionMark", quality)
+		b.name:SetText(name)
+		b.name:SetTextColor(RPF.QualityColor(quality))
+		local worn, c = G.Slotted(skill, slot), item.c
+		if worn and worn.entry == item.entry then
+			b.need:SetText(GOLD .. "You have this one on|r")
+		elseif (GetItemCount(item.entry) or 0) > 0 then
+			b.need:SetText(GREEN .. "In your bags|r")
+		elseif c and c.reqRank > 0 then
+			local rank = G.SkillOf(skill) or 0
+			b.need:SetText(string.format("%sNeeds %s %d|r", rank < c.reqRank and "|cffff4040" or GREY, G.ProfessionName(skill), c.reqRank)
+				.. (rank < c.reqRank and string.format("|cffff4040 (you're at %d)|r", rank) or ""))
+		else
+			b.need:SetText("")
+		end
+		b.body:SetWidth(width - 24)
+		b.body:SetText(c and itemText(skill, item) or FISHING_TEXT[slot] or "")
+		local craft = c and c.craft
+		b.open:ClearAllPoints()
+		b.open:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 10, 10)
+		-- Any recipe of a profession you have, one you're still too low for included.
+		local open = craft and G.SkillOf(craft.skill) and true or false
+		if open then b.open:Show() else b.open:Hide() end
+		b.openAction = open and { skill = craft.skill, spell = craft.spell } or nil
+		b.shop:ClearAllPoints()
+		if open then
+			b.shop:SetPoint("LEFT", b.open, "RIGHT", 6, 0)
+		else
+			b.shop:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 10, 10)
+		end
+		local shop = craft and #craft.reagents > 0 and RPF.HasShoppingList()
+		b.shop.recipe = shop and { name = name, reagents = craft.reagents } or nil
+		if shop then b.shop:Show() else b.shop:Hide() end
+		return 56 + (b.body:GetStringHeight() or 120) + ((open or shop) and 46 or 14)
+	end
+
+	-- The secure buttons over an item and its Open Recipe lie on the screen, not in the page: only
+	-- where those show.
+	local function bindOpen()
+		local top, bottom = equipScroll:GetTop(), equipScroll:GetBottom()
+		for _, b in ipairs(itemBoxes) do
+			for _, region in ipairs({ b.head, b.open }) do
+				local y1, y2 = region:GetTop(), region:GetBottom()
+				local inView = not (top and bottom and y1 and y2) or (y1 <= top + 1 and y2 >= bottom - 1)
+				bindAction(region, b:IsShown() and inView and b.openAction or nil)
+			end
+		end
+	end
+	equipScroll:HookScript("OnVerticalScroll", function ()
+		RPF.Debounce("equip-secure", 0.05, function ()
+			if H.Active() ~= "equipment" then return end
+			bindOpen()
+			RPF.SyncSpellButtons()
+		end)
+	end)
+
+	-- The page's heading under the cards, its buttons and last line ------------------------------
+
+	local rule = equipPage:CreateTexture(nil, "ARTWORK")
+	rule:SetTexture(0.6, 0.5, 0.3, 0.6)
+	rule:SetHeight(1)
+	local heading = equipPage:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	local note = equipPage:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	local back = RPF.CreateButton(equipPage, "Back to all Equipment", 160, 22)
+	back:SetScript("OnClick", function () pick(nil) end)
+	local foot = equipPage:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	foot:SetJustifyH("LEFT")
+
+	local function plural(n, one, many) return n .. " " .. (n == 1 and one or many) end
+
+	local function drawLower(y, width)
+		for _, b in ipairs(equipBoxes) do b:Hide() end
+		for _, r in ipairs(equipRows) do r:Hide() end
+		for _, b in ipairs(itemBoxes) do b:Hide() end
+		for _, r in ipairs({ rule, heading, note, back, foot }) do r:Hide() end
+		if #G.Known() == 0 or not G.KnowsSources() then return y end
+
+		rule:ClearAllPoints()
+		rule:SetPoint("TOPLEFT", equipPage, "TOPLEFT", 4, y - 4)
+		rule:SetPoint("RIGHT", equipPage, "RIGHT", -2, 0)
+		rule:Show()
+		heading:ClearAllPoints()
+		heading:SetPoint("TOPLEFT", equipPage, "TOPLEFT", 8, y - 15)
+		heading:Show()
+
+		if equipPick then
+			local skill, slot = equipPick[1], equipPick[2]
+			heading:SetText(slotName(skill, slot))
+			back:ClearAllPoints()
+			back:SetPoint("TOPRIGHT", equipPage, "TOPRIGHT", -2, y - 10)
+			back:Show()
+			y = y - 38
+			local items = skill == G.FISHING and { { entry = G.FISHING_START[slot] } } or G.SlotItems(skill, slot)
+			local half = math.max(200, width / 2 - CARD_GAP)
+			for first = 1, #items, 2 do
+				local pair, h = {}, 0
+				for i = first, math.min(first + 1, #items) do
+					local b = itemBox(i)
+					b:ClearAllPoints()
+					if i == first then
+						b:SetPoint("TOPLEFT", equipPage, "TOPLEFT", 4, y)
+						b:SetPoint("RIGHT", equipPage, "CENTER", -CARD_GAP / 2, 0)
+					else
+						b:SetPoint("TOPLEFT", equipPage, "TOP", CARD_GAP / 2, y)
+						b:SetPoint("RIGHT", equipPage, "RIGHT", -2, 0)
+					end
+					b:Show()
+					h = math.max(h, drawItem(b, skill, slot, items[i], half))
+					table.insert(pair, b)
+				end
+				for _, b in ipairs(pair) do b:SetHeight(h) end
+				y = y - h - GAP
+			end
+			return y
+		end
+
+		local groups, empties, upgrades = nextGroups()
+		heading:SetText("What to get next")
+		note:ClearAllPoints()
+		note:SetPoint("TOPRIGHT", equipPage, "TOPRIGHT", -8, y - 16)
+		local parts = {}
+		if empties > 0 then table.insert(parts, plural(empties, "empty slot", "empty slots")) end
+		if upgrades > 0 then table.insert(parts, plural(upgrades, "upgrade", "upgrades")) end
+		note:SetText(#parts > 0 and (table.concat(parts, ", ") .. ", by who makes it") or "")
+		note:Show()
+		y = y - 34
+		if #groups > 0 then
+			local left, right = columns(groups)
+			local state = { box = 0, row = 0 }
+			y = math.min(placeColumn(left, false, y, state), placeColumn(right, true, y, state))
+		end
+		local tier = nextTier()
+		if #groups == 0 then tier = "Your slots have the best equipment your skills can use." .. (tier ~= "" and ("  " .. tier) or "") end
+		foot:ClearAllPoints()
+		foot:SetPoint("TOPLEFT", equipPage, "TOPLEFT", 8, y - 2)
+		foot:SetWidth(width - 16)
+		foot:SetText(tier)
+		foot:Show()
+		return y - 20
+	end
+
+	-- Made now: their secure buttons can't be in combat.
+	for i = 1, 3 do itemBox(i):Hide() end
+
+	function drawEquipment(toPick)
+		local list = G.Enabled() and G.Known() or {}
+		-- A slot that went away (a profession unlearned) isn't picked any more.
+		if equipPick and not (G.SlotCount(equipPick[1]) and G.SkillOf(equipPick[1])) then equipPick = nil end
+		local width = equipScroll:GetWidth() or 0
+		if width > 0 then equipPage:SetWidth(width) end
+		local rows = math.ceil(#list / 2)
+		for i = #cardRows + 1, rows do cardRows[i] = cardRow(i) end
+		for i, row in ipairs(cardRows) do
+			drawCard(row[1], list[i * 2 - 1])
+			drawCard(row[2], list[i * 2])
+		end
+		local cards = rows * (CARD_HEIGHT + CARD_GAP)
+		local height = -drawLower(-cards, width)
+		equipPage:SetHeight(math.max(1, height))
+		equipScroll:UpdateScrollChildRect()
+		if toPick then
+			-- Bring what was clicked for into view when it lies below the pane.
+			local view = viewHeight(equipScroll)
+			equipScroll:SetVerticalScroll(height > view and math.max(0, math.min(cards, height - view)) or 0)
+		end
+		bindOpen()
+		if toPick then RPF.SyncSpellButtons() end
+		if not G.Enabled() then
+			equipEmpty:SetText("Profession equipment is turned off on this realm.")
+			equipEmpty:Show()
+		elseif #list == 0 then
+			equipEmpty:SetText("You don't know a profession that takes equipment.")
+			equipEmpty:Show()
+		else
+			equipEmpty:Hide()
+		end
+		local shared = G.AccountWide() and "Shared by your account. " or ""
+		equipHint:SetText(shared .. (G.KnowsSources() and "Click a slot to see what goes in it, right-click to take it off."
+			or "Drag gear onto a slot, right-click a slot to take it off."))
+	end
+	onResize(equipScroll, function () if H.Active() == "equipment" then drawEquipment(); RPF.SyncSpellButtons() end end)
 end
 
 local function refresh()
@@ -1558,7 +2083,8 @@ local function refresh()
 end
 H.Refresh = refresh
 -- For the smoke test.
-H.rows = { todo = todoRows, crafts = craftButtons, profs = profRows, cards = cardRows }
+H.rows = { todo = todoRows, crafts = craftButtons, profs = profRows, cards = cardRows,
+	equip = equipRows, equipBoxes = equipBoxes, items = itemBoxes }
 H.scrolls = { todo = todoScroll, crafts = craftScroll, profs = profScroll, cards = equipScroll }
 
 -- Not while the window is dragged: a redraw then is what made dragging stutter.
@@ -1599,6 +2125,8 @@ end)
 RPF.On("REBUILT", function ()
 	local p = pending
 	if not p or M.linked or M.skill ~= p.action.skill then return end
+	-- An unlearned recipe is there once the server has sent the profession's list.
+	if p.action.spell and not M.bySpell[p.action.spell] and GetTime() - p.at < 5 then return end
 	pending = nil
 	if GetTime() - p.at < 5 and p.action.spell then openRecipe(p.action) end
 end)
@@ -1619,8 +2147,8 @@ RPF.On("GEAR", function ()
 	if H.view == "equipment" and not H.Shown("equipment") then H.SetActive("training") end
 end)
 
--- The window opens on recipes next time.
+-- The window opens on recipes next time, and Equipment on what to get.
 RPF.On("HIDDEN", function ()
-	H.view = nil
+	H.view, equipPick = nil, nil
 	showPanel(nil)
 end)

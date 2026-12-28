@@ -187,7 +187,7 @@ Wire format as in RetailProfessions.cpp: `<CMD>:<req>:<fields>`; list answers co
 
 | request | answer |
 |---|---|
-| `GC:<req>` gear catalog | `GCD:<req>:<rows>` (any number), then `GCE:<req>:<count>`. Row: `entry,skill,kind,skillBonus,multicraft,resourcefulness,speed,finesse,perception,deftness,reqSkill,reqRank` |
+| `GC:<req>` gear catalog | `GCD:<req>:<rows>` (any number), then `GCE:<req>:<count>`. Row: `entry,skill,kind,skillBonus,multicraft,resourcefulness,speed,finesse,perception,deftness,reqSkill,reqRank`, then for an item a profession makes `,craftSkill,craftSpell,craftRank,<reagent>*<count>/...` (since 1.29.0) |
 | `G:<req>` slotted gear | `GD:<req>:<rows>` (any number), then `GE:<req>:<count>`. Row: `skill,slot,entry,itemGuid,count` |
 | `GQ:<req>:<bag>:<bagSlot>:<skill>:<slot>` equip | `GQ:<req>:ok:<skill>:<slot>` or `ERR:<req>:<code>`. bag 0 = backpack, 1-4 = bags; bagSlot counts from 1 (as GetContainerItemInfo). skill 0 = the item's own profession; slot 9 = first free fitting slot (tool slot for a tool/plain tool, else an empty accessory slot; a full set swaps the tool slot or the first accessory slot) |
 | `GU:<req>:<skill>:<slot>` unequip to bags | `GU:<req>:ok` or `ERR:<req>:<code>` |

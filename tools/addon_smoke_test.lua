@@ -96,6 +96,7 @@ function methods:GetPoint()
 	return "TOPLEFT", UIParent, "TOPLEFT", 10, -10
 end
 function methods:SetPoint(...) self.__point = { ... } end
+function methods:SetScrollChild(child) self.__child = child end
 frameMeta.__index = function (t, k)
 	if methods[k] then return methods[k] end
 	-- Unknown widget methods (capitalized) are no-ops; unset fields are nil, as in the game.
@@ -196,6 +197,7 @@ function GameTooltip:GetItem() local l = rawget(self, "__link") if l and l:find(
 local worn = {}
 function GetInventoryItemID(_, slot) return worn[slot] end
 function GameTooltip:AddLine(text) table.insert(tipLines, tostring(text)) end
+function GameTooltip:AddDoubleLine(left, right) table.insert(tipLines, tostring(left) .. " = " .. tostring(right)) end
 -- The tooltip a chat link opens, with its own lines.
 ItemRefTooltip = newObject("GameTooltip", "ItemRefTooltip")
 local refLines = {}
@@ -543,6 +545,7 @@ end
 local helloFlags = 31
 local gearSlots = { { 197, 0, 90800, 5001 } }
 local gearRefuse
+local gearSources = false -- whether the catalog says how gear is made
 local nextGuid = 6000
 local function gearRows()
 	local rows = {}
@@ -555,7 +558,13 @@ local function serveGear(cmd, req, msg)
 		-- deftness, required skill line and rank.
 		reply("GCD:" .. req .. ":90800,197,0,10,5,3,10,0,0,0,197,100;90801,197,1,0,90,0,50,0,0,0,197,100")
 		reply("GCD:" .. req .. ":90802,186,1,5,0,0,0,4,6,10,186,200")
-		reply("GCE:" .. req .. ":3")
+		if gearSources then
+			-- A green and a blue Mining tool, with how they're made (Blacksmithing, which the tester
+			-- doesn't have, and Tailoring, at 100 and 130; the tester has 120).
+			reply("GCD:" .. req .. ":90803,186,0,5,0,0,0,0,0,3,186,1,164,3920,125,2840*8/2589*1;90804,186,2,5,0,0,0,0,0,3,186,1,197,2963,100,2589*2;"
+				.. "90805,197,2,5,0,0,3,0,0,0,197,75,197,2385,130,2589*3")
+		end
+		reply("GCE:" .. req .. ":" .. (gearSources and 6 or 3))
 	elseif cmd == "G" then
 		if #gearSlots > 0 then reply("GD:" .. req .. ":" .. gearRows()) end
 		reply("GE:" .. req .. ":" .. #gearSlots)
@@ -2601,15 +2610,9 @@ step("gear: the Equipment tab has a card per profession that takes gear", functi
 	skills = cards()
 	RPF.Home.SetActive("equipment")
 	tick(0.3)
-	local cardScroll = RPF.Home.scrolls.cards
-	assert(cardScroll:IsShown(), "Equipment's cards don't scroll with " .. #RPF.Gear.Known())
-	local carded = {}
-	for offset = 0, #RPF.Gear.Known() do
-		FauxScrollFrame_SetOffset(cardScroll, offset)
-		RPF.Home.Refresh()
-		for skill in pairs(cards()) do carded[skill] = true end
-	end
-	FauxScrollFrame_SetOffset(cardScroll, 0)
+	-- The page itself scrolls, so every card is drawn and the page is as tall as they need.
+	local carded = cards()
+	assert(RPF.Home.scrolls.cards.__child:GetHeight() >= math.ceil(#RPF.Gear.Known() / 2) * 66, "the page is shorter than its cards")
 	assert(carded[393] and carded[182] and carded[356] and carded[185], "no Skinning, Herbalism, Fishing or Cooking card")
 	RPF.Home.SetActive("training")
 	tick(0.3)
@@ -2673,6 +2676,105 @@ step("gear: each accessory slot takes one kind, Fishing has a lure slot, the slo
 	helloFlags = 63
 	RPF.SayHello()
 	tick(1)
+end)
+
+step("gear: Equipment says what to get next and who makes it", function ()
+	local H, G = RPF.Home, RPF.Gear
+	-- An older server: cards only.
+	H.SetActive("equipment")
+	tick(0.3)
+	assert(not G.KnowsSources() and not textShown("^What to get next$"), "a list without knowing who makes gear")
+	gearSources, helloFlags = true, 511
+	RPF.SayHello()
+	tick(1)
+	H.SetActive("equipment")
+	tick(0.3)
+	assert(G.KnowsSources() and RPF.gear.catalog[90803].craft.skill == 164 and #RPF.gear.catalog[90803].craft.reagents == 2,
+		"how gear is made isn't read")
+	assert(textShown("^What to get next$"), "no list")
+	assert(textShown("^Ask a Blacksmith$"), "nobody to ask for the pick")
+	assert(textShown("You can make these"), "the satchel can be made")
+	assert(textShown("^Your Tailoring, at a higher skill$"), "the apron waits on Tailoring 130")
+	assert(textShown("Blacksmithing 125"), "the pick's crafter and skill")
+
+	-- Click a slot: its items, the materials and what to do.
+	local card
+	for _, row in ipairs(H.rows.cards) do
+		for _, c in ipairs(row) do if c:IsVisible() and c.gear.skill == 186 then card = c end end
+	end
+	local button = card.gear.buttons[1]
+	button.__scripts.OnEnter(button)
+	local tip = table.concat(tipLines, "\n")
+	assert(tip:find("Made with Blacksmithing (125)", 1, true) and tip:find("Click for the materials", 1, true), "slot tooltip: " .. tip)
+	assert(tipLines[1] == " " and countOf(tipLines, " ") == 2 and tip:find("\n \nDrag it here", 1, true), "no blank lines around the slot's items: " .. tip)
+	RPF.HideItemTooltip()
+	button.__scripts.OnClick(button, "LeftButton")
+	assert(H.rows.items[1]:IsVisible() and not textShown("^What to get next$"), "the slot's items don't show")
+	local body = H.rows.items[1].body.__text
+	assert(body:find("ask a Blacksmith", 1, true) and body:find("8 ", 1, true), "the pick's text: " .. body)
+	assert(not H.rows.items[1].open:IsShown() and not H.rows.items[2]:IsShown(), "a recipe to open, or a second item")
+	-- One you can make has a way to its recipe.
+	H.PickSlot(186, 2)
+	assert(H.rows.items[1].open:IsShown() and H.rows.items[1].openAction.spell == 2963, "no Open Recipe")
+	assert(H.rows.items[1].head.action.spell == 2963, "a click on the item doesn't open its recipe")
+	-- One of your own professions, still too low for it: the recipe opens all the same.
+	H.PickSlot(197, 2)
+	assert(H.rows.items[1].body.__text:find("You can make this at Tailoring 130", 1, true)
+		and H.rows.items[1].open:IsShown() and H.rows.items[1].head.action.spell == 2385, "no way to a recipe out of reach")
+	assert(find(function (f) return rawget(f, "__text") == "Back to all Equipment" and f:IsVisible() end), "no Back to all Equipment")
+	-- Clicked before the server's list of unlearned recipes is in: it opens once it is.
+	RPF.Select(M.bySpell[2963])
+	local kept = M.bySpell[2385]
+	M.bySpell[2385] = nil
+	H.Pend({ skill = 197, spell = 2385 })
+	RPF.Fire("REBUILT")
+	assert(not RPF.selected or RPF.selected.spell ~= 2385, "picked a recipe that isn't there")
+	M.bySpell[2385] = kept
+	RPF.Fire("REBUILT")
+	assert(RPF.selected and RPF.selected.spell == 2385, "the recipe didn't open once it was there")
+	H.SetActive("equipment")
+	H.PickSlot(nil)
+	assert(textShown("^What to get next$") and not H.rows.items[1]:IsShown(), "the list didn't come back")
+
+	-- Two even columns, whatever the groups: nothing lost, and a big group goes on at the right.
+	local function groupsOf(...)
+		local out = {}
+		for i, n in ipairs({ ... }) do
+			out[i] = { rows = {} }
+			for k = 1, n do out[i].rows[k] = k end
+		end
+		return out
+	end
+	local function count(parts) local n = 0 for _, p in ipairs(parts) do n = n + p.to - p.from + 1 end return n end
+	for _, case in ipairs({ { 17 }, { 1 }, { 2, 6, 5, 3, 1 }, { 1, 16 }, { 16, 1 }, { 5, 5 }, { 2, 5, 1 }, { 1, 1, 1, 1, 1, 1 } }) do
+		local groups, total = groupsOf(table.unpack(case)), 0
+		for _, n in ipairs(case) do total = total + n end
+		local left, right = H.EquipColumns(groups)
+		local name = table.concat(case, "+") .. ": " .. count(left) .. "/" .. count(right)
+		assert(count(left) + count(right) == total, "rows lost, " .. name)
+		assert(math.abs(count(left) - count(right)) <= 3, "uneven columns, " .. name)
+		print("  columns " .. name)
+	end
+	assert(#select(2, H.EquipColumns(groupsOf(5, 5))) == 1 and not select(2, H.EquipColumns(groupsOf(5, 5)))[1].more, "an even split cut a group")
+
+	-- The recipes for tools have a group of their own.
+	for _, r in ipairs(M.recipes) do
+		if r.item == 2996 then r.item = 90801 end
+	end
+	M.AssignGroups(M.recipes, M.unlearned)
+	local names = {}
+	for _, g in ipairs(M.Groups({ unlearned = true })) do table.insert(names, g.name) end
+	local at = #names - (names[#names] == "Other" and 1 or 0)
+	assert(#names > 1 and names[at] == "Professions", "tools aren't last before Other: " .. table.concat(names, ", "))
+	for _, r in ipairs(M.recipes) do
+		if r.item == 90801 then r.item = 2996 end
+	end
+	M.AssignGroups(M.recipes, M.unlearned)
+	gearSources, helloFlags = false, 63
+	RPF.SayHello()
+	tick(1)
+	H.SetActive(false)
+	tick(0.3)
 end)
 
 step("gear: Finesse procs go in the proc log", function ()
