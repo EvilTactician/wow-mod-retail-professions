@@ -1,10 +1,10 @@
-# Retail Professions 1.29.0
+# Retail Professions 1.30.0
 
 <div align="center">
   
 ![Interface Version](https://img.shields.io/badge/Interface-30300-blue)
 ![WoW Version](https://img.shields.io/badge/WoW-3.3.5a-orange)
-[![Version](https://img.shields.io/badge/Version-1.29.0-green)](https://github.com/EvilTactician/wow-mod-retail-professions)
+[![Version](https://img.shields.io/badge/Version-1.30.0-green)](https://github.com/EvilTactician/wow-mod-retail-professions)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
 </div>
@@ -213,6 +213,8 @@ crafting speed**, earned by skill.
   them, most urgent first:
   - the next rank to train, for every profession at or near its cap, gathering ones included
     (at the cap nothing else gives a skill point),
+  - Herbalism, Skinning and Fishing before that: your skill, from what skill the next rank can be
+    trained and where (click to flag it on your map),
   - cooldowns that are over (all transmutes on one line, since they share a timer),
   - tracked recipes you now have the materials for,
   - per profession: the next rank to train (from 25 points short of the cap, with the level the
