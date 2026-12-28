@@ -26,7 +26,7 @@ crafting speed**, earned by skill.
 <details>
 <summary>Click to see more screenshots.</summary>
   <img width="1142" height="952" alt="image" src="https://github.com/user-attachments/assets/b040da48-0377-4613-b7e7-573abb3a14c3" />
-  <img width="1138" height="949" alt="image" src="https://github.com/user-attachments/assets/27f5f90a-bc5d-4b58-b9cd-34b51d886c8c" />
+  <img width="1142" height="950" alt="image" src="https://github.com/user-attachments/assets/fd3d7ca5-d944-4a4d-afa6-47078bdb43f9" />
   <img width="1136" height="948" alt="image" src="https://github.com/user-attachments/assets/f99dd848-1411-452b-bb55-79dc67535c3c" />
   <img width="1137" height="946" alt="image" src="https://github.com/user-attachments/assets/97ed78b0-b5f7-4095-9c37-35066cb3fbf4" />
   <img width="1139" height="946" alt="image" src="https://github.com/user-attachments/assets/86440a33-fa85-4a0c-b897-a18a2b6a308a" />
