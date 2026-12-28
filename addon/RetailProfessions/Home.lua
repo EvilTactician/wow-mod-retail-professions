@@ -1862,8 +1862,7 @@ do
 		local parts = {}
 		for _, rg in ipairs(craft.reagents) do
 			local info = RPF.Item(rg.id)
-			local enough = (GetItemCount(rg.id) or 0) + RPF.BankCount(rg.id) >= rg.n
-			table.insert(parts, string.format("%s%d %s|r", enough and GREEN or "|cffffffff", rg.n, info and info.name or "..."))
+			table.insert(parts, string.format("%d %s", rg.n, info and info.name or "..."))
 		end
 		add(#parts > 0 and table.concat(parts, ", ") or "None")
 		return table.concat(lines, "\n")

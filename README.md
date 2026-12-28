@@ -1,10 +1,10 @@
-# Retail Professions 1.28.9-alpha
+# Retail Professions 1.28.10-alpha
 
 <div align="center">
   
 ![Interface Version](https://img.shields.io/badge/Interface-30300-blue)
 ![WoW Version](https://img.shields.io/badge/WoW-3.3.5a-orange)
-[![Version](https://img.shields.io/badge/Version-1.28.9--alpha-green)](https://github.com/EvilTactician/wow-mod-retail-professions)
+[![Version](https://img.shields.io/badge/Version-1.28.10--alpha-green)](https://github.com/EvilTactician/wow-mod-retail-professions)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
 </div>
@@ -333,8 +333,8 @@ crafting speed**, earned by skill.
   every upgrade your skill allows, grouped by how you get it (already in your bags, yours to make,
   who to ask, a vendor), in two even columns; the page scrolls when it doesn't fit. A plus marks
   those slots on the cards. **Click a slot** or a line to see everything that goes in it: what it
-  gives, the skill it needs, the profession and skill that make it, and the materials (green: you
-  have enough). When the profession is yours, a click on the item or **Open Recipe** goes to its
+  gives, the skill it needs, the profession and skill that make it, and the materials.
+  When the profession is yours, a click on the item or **Open Recipe** goes to its
   recipe, learned or not. **Add to Shopping List** needs ReagentBankUI. A slot's tooltip names its
   items and who makes them too.
 - **Gear items** give skill and retail's stats in percentage points: Multicraft, Resourcefulness

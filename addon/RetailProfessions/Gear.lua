@@ -679,11 +679,13 @@ local function refreshButton(b)
 	end
 end
 
--- What a slot takes, in its tooltip: each item with the skill it needs and who makes it.
+-- What a slot takes, in its tooltip: each item with the skill it needs and who makes it, set off
+-- by a blank line on either side.
 local function addSlotItems(skill, slot)
 	if skill == G.FISHING or not G.KnowsSources() then return false end
 	local rank, any = G.SkillOf(skill) or 0, false
 	for _, item in ipairs(G.SlotItems(skill, slot)) do
+		if not any then GameTooltip:AddLine(" ") end
 		local name, quality = G.ItemName(item)
 		local r, g, b = RPF.QualityColor(quality)
 		local ok = rank >= item.c.reqRank
@@ -698,6 +700,7 @@ local function addSlotItems(skill, slot)
 		if from then GameTooltip:AddLine(from, 0.85, 0.82, 0.76) end
 		any = true
 	end
+	if any then GameTooltip:AddLine(" ") end
 	return any
 end
 
