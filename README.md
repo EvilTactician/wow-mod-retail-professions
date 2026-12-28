@@ -1,10 +1,10 @@
-# Retail Professions 1.28.8-alpha
+# Retail Professions 1.28.9-alpha
 
 <div align="center">
   
 ![Interface Version](https://img.shields.io/badge/Interface-30300-blue)
 ![WoW Version](https://img.shields.io/badge/WoW-3.3.5a-orange)
-[![Version](https://img.shields.io/badge/Version-1.28.8--alpha-green)](https://github.com/EvilTactician/wow-mod-retail-professions)
+[![Version](https://img.shields.io/badge/Version-1.28.9--alpha-green)](https://github.com/EvilTactician/wow-mod-retail-professions)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
 </div>
@@ -55,7 +55,7 @@ crafting speed**, earned by skill.
   profession's own categories, with Other last. Bags, profession bags, quivers and ammo pouches
   keep their own categories, so the special bags can be folded away apart from the ordinary ones.
   **Tools for professions** (profession equipment, enchanting rods, spanners, picks and the like)
-  sit in a **Professions** group at the top, so Filter > Group > Professions shows just those.
+  sit in a **Professions** group near the end (before Other), so Filter > Group > Professions shows just those.
   Each recipe has a **skill-up chevron** in its colour
   (orange = sure, yellow = likely, green = unlikely, none = no more skill-ups) and how many you
   can make in brackets, with what the reagent bank adds in blue: `Copper Bracers [3+2]`.
@@ -333,9 +333,10 @@ crafting speed**, earned by skill.
   every upgrade your skill allows, grouped by how you get it (already in your bags, yours to make,
   who to ask, a vendor), in two even columns; the page scrolls when it doesn't fit. A plus marks
   those slots on the cards. **Click a slot** or a line to see everything that goes in it: what it
-  gives, the skill it needs, the profession and skill that make it, and the materials, with a
-  button to your own recipe and one that puts the materials on your shopping list (with
-  ReagentBankUI). A slot's tooltip names its items and who makes them too.
+  gives, the skill it needs, the profession and skill that make it, and the materials (green: you
+  have enough). When the profession is yours, a click on the item or **Open Recipe** goes to its
+  recipe, learned or not. **Add to Shopping List** needs ReagentBankUI. A slot's tooltip names its
+  items and who makes them too.
 - **Gear items** give skill and retail's stats in percentage points: Multicraft, Resourcefulness
   and crafting speed on top of the crafting perks, or for Herbalism, Mining and Skinning
   **Finesse** (a chance of an extra herb, ore or hide), **Perception** (better odds on the rare

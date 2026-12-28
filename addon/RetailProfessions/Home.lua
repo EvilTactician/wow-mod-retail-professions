@@ -877,6 +877,8 @@ function H.Run(action)
 		R.SetView(action.code)
 	elseif action.spell then
 		openRecipe(action)
+		-- Not listed yet: unlearned recipes come from the server the first time.
+		if not M.bySpell[action.spell] then H.Pend(action) end
 	else
 		R.SetView(nil)
 	end
@@ -1488,11 +1490,15 @@ do
 		local skill = card.gear.skill
 		for _, b in ipairs(card.gear.buttons) do
 			if not b.plus then
-				b.plus = b:CreateTexture(nil, "OVERLAY")
+				-- A frame of their own: the slot's frame art would cover them.
+				local marks = CreateFrame("Frame", nil, b)
+				marks:SetAllPoints(b)
+				marks:SetFrameLevel(b:GetFrameLevel() + 2)
+				b.plus = marks:CreateTexture(nil, "OVERLAY")
 				b.plus:SetTexture("Interface\\Buttons\\UI-PlusButton-Up")
-				b.plus:SetSize(14, 14)
-				b.plus:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 4, -4)
-				b.glow = b:CreateTexture(nil, "OVERLAY")
+				b.plus:SetSize(16, 16)
+				b.plus:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -1, 1)
+				b.glow = marks:CreateTexture(nil, "ARTWORK")
 				b.glow:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
 				b.glow:SetBlendMode("ADD")
 				b.glow:SetVertexColor(1, 0.82, 0)
@@ -1774,11 +1780,12 @@ do
 
 	-- A slot's items, one box each ------------------------------------------------------------------
 
-	local function itemEnter(self)
+	local function itemEnter(self, owner)
 		if not self.entry then return end
-		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
 		GameTooltip:SetHyperlink("item:" .. self.entry)
-		RPF.ShowItemTooltip(self)
+		clickHint(self.action)
+		RPF.ShowItemTooltip(owner)
 	end
 
 	local function openEnter(_, owner)
@@ -1792,19 +1799,19 @@ do
 		local b = itemBoxes[i]
 		if b then return b end
 		b = box(equipPage)
-		b.icon = RPF.CreateItemButton(b, 34)
+		-- The icon and the name are one button: it opens the recipe, as Open Recipe does.
+		b.head = CreateFrame("Button", nil, b)
+		b.head:SetPoint("TOPLEFT", b, "TOPLEFT", 6, -8)
+		b.head:SetHeight(42)
+		withSecure(b.head, "RetailProfessionsEquipItem" .. i, itemEnter)
+		b.icon = RPF.CreateItemButton(b.head, 34)
+		b.icon:EnableMouse(false)
 		b.icon:SetPoint("TOPLEFT", b, "TOPLEFT", 12, -12)
-		b.icon:SetScript("OnEnter", itemEnter)
-		b.icon:SetScript("OnLeave", RPF.HideItemTooltip)
-		b.icon:SetScript("OnClick", function (self)
-			local info = IsModifiedClick("CHATLINK") and RPF.Item(self.entry)
-			if info and info.link then ChatEdit_InsertLink(info.link) end
-		end)
-		b.name = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+		b.name = b.head:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 		b.name:SetPoint("TOPLEFT", b.icon, "TOPRIGHT", 10, -2)
 		b.name:SetPoint("RIGHT", b, "RIGHT", -10, 0)
 		b.name:SetJustifyH("LEFT")
-		b.need = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		b.need = b.head:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 		b.need:SetPoint("TOPLEFT", b.name, "BOTTOMLEFT", 0, -4)
 		b.body = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 		b.body:SetPoint("TOPLEFT", b, "TOPLEFT", 12, -56)
@@ -1871,7 +1878,9 @@ do
 
 	local function drawItem(b, skill, slot, item, width)
 		local name, quality = G.ItemName(item)
-		b.icon.entry = item.entry
+		local info = RPF.Item(item.entry)
+		b.head.entry, b.head.link = item.entry, info and info.link
+		b.head:SetWidth(width - 12)
 		b.icon:SetItem(RPF.ItemIcon(item.entry) or "Interface\\Icons\\INV_Misc_QuestionMark", quality)
 		b.name:SetText(name)
 		b.name:SetTextColor(RPF.QualityColor(quality))
@@ -1892,7 +1901,8 @@ do
 		local craft = c and c.craft
 		b.open:ClearAllPoints()
 		b.open:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 10, 10)
-		local open = craft and canMake(item)
+		-- Any recipe of a profession you have, one you're still too low for included.
+		local open = craft and G.SkillOf(craft.skill) and true or false
 		if open then b.open:Show() else b.open:Hide() end
 		b.openAction = open and { skill = craft.skill, spell = craft.spell } or nil
 		b.shop:ClearAllPoints()
@@ -1907,13 +1917,16 @@ do
 		return 56 + (b.body:GetStringHeight() or 120) + ((open or shop) and 46 or 14)
 	end
 
-	-- The secure buttons over Open Recipe lie on the screen, not in the page: only where it shows.
+	-- The secure buttons over an item and its Open Recipe lie on the screen, not in the page: only
+	-- where those show.
 	local function bindOpen()
 		local top, bottom = equipScroll:GetTop(), equipScroll:GetBottom()
 		for _, b in ipairs(itemBoxes) do
-			local y1, y2 = b.open:GetTop(), b.open:GetBottom()
-			local inView = not (top and bottom and y1 and y2) or (y1 <= top + 1 and y2 >= bottom - 1)
-			bindAction(b.open, b:IsShown() and inView and b.openAction or nil)
+			for _, region in ipairs({ b.head, b.open }) do
+				local y1, y2 = region:GetTop(), region:GetBottom()
+				local inView = not (top and bottom and y1 and y2) or (y1 <= top + 1 and y2 >= bottom - 1)
+				bindAction(region, b:IsShown() and inView and b.openAction or nil)
+			end
 		end
 	end
 	equipScroll:HookScript("OnVerticalScroll", function ()
@@ -1931,7 +1944,7 @@ do
 	rule:SetHeight(1)
 	local heading = equipPage:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 	local note = equipPage:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-	local back = RPF.CreateButton(equipPage, "Show What to Get", 130, 22)
+	local back = RPF.CreateButton(equipPage, "Back to all Equipment", 160, 22)
 	back:SetScript("OnClick", function () pick(nil) end)
 	local foot = equipPage:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 	foot:SetJustifyH("LEFT")
@@ -2113,6 +2126,8 @@ end)
 RPF.On("REBUILT", function ()
 	local p = pending
 	if not p or M.linked or M.skill ~= p.action.skill then return end
+	-- An unlearned recipe is there once the server has sent the profession's list.
+	if p.action.spell and not M.bySpell[p.action.spell] and GetTime() - p.at < 5 then return end
 	pending = nil
 	if GetTime() - p.at < 5 and p.action.spell then openRecipe(p.action) end
 end)

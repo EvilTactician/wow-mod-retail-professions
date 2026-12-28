@@ -397,7 +397,7 @@ local RENAMED = {
 	end,
 }
 
--- Tools for professions sit together in a group of their own, first in the list: profession
+-- Tools for professions sit together in a group of their own, last before Other: profession
 -- equipment (the server's catalog) and the game's own craftable ones, whatever slot or category
 -- the game files them under.
 M.TOOL_GROUP = "Professions"
@@ -463,8 +463,8 @@ function M.Regroup()
 	return M.AssignGroups(M.recipes, M.unlearned) ~= before
 end
 
--- The groups in list order: tools for professions, slots in paper-doll order, then the categories as the client lists
--- them (ones only unlearned recipes have after those), Other last. In each, the learned recipes
+-- The groups in list order: slots in paper-doll order, then the categories as the client lists
+-- them (ones only unlearned recipes have after those), tools for professions and Other last. In each, the learned recipes
 -- in the client's order, then the unlearned, lowest skill first (M.unlearned is sorted so).
 -- state = { unlearned, learnableOnly, learnAhead, revealed }
 function M.Groups(state)
@@ -493,17 +493,18 @@ function M.Groups(state)
 		end
 	end
 	table.sort(slotted, function (a, b) return a.rank < b.rank end)
-	local out, other = {}, nil
+	local out, other, tools = {}, nil, nil
 	for _, g in ipairs(slotted) do table.insert(out, g) end
 	for _, g in ipairs(others) do
 		if g.name == M.TOOL_GROUP then
-			table.insert(out, 1, g)
+			tools = g
 		elseif g.name == (OTHER or "Other") then
 			other = g
 		else
 			table.insert(out, g)
 		end
 	end
+	if tools then table.insert(out, tools) end
 	if other then table.insert(out, other) end
 	return out
 end

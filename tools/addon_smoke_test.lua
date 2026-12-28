@@ -2715,6 +2715,23 @@ step("gear: Equipment says what to get next and who makes it", function ()
 	-- One you can make has a way to its recipe.
 	H.PickSlot(186, 2)
 	assert(H.rows.items[1].open:IsShown() and H.rows.items[1].openAction.spell == 2963, "no Open Recipe")
+	assert(H.rows.items[1].head.action.spell == 2963, "a click on the item doesn't open its recipe")
+	-- One of your own professions, still too low for it: the recipe opens all the same.
+	H.PickSlot(197, 2)
+	assert(H.rows.items[1].body.__text:find("You can make this at Tailoring 130", 1, true)
+		and H.rows.items[1].open:IsShown() and H.rows.items[1].head.action.spell == 2385, "no way to a recipe out of reach")
+	assert(find(function (f) return rawget(f, "__text") == "Back to all Equipment" and f:IsVisible() end), "no Back to all Equipment")
+	-- Clicked before the server's list of unlearned recipes is in: it opens once it is.
+	RPF.Select(M.bySpell[2963])
+	local kept = M.bySpell[2385]
+	M.bySpell[2385] = nil
+	H.Pend({ skill = 197, spell = 2385 })
+	RPF.Fire("REBUILT")
+	assert(not RPF.selected or RPF.selected.spell ~= 2385, "picked a recipe that isn't there")
+	M.bySpell[2385] = kept
+	RPF.Fire("REBUILT")
+	assert(RPF.selected and RPF.selected.spell == 2385, "the recipe didn't open once it was there")
+	H.SetActive("equipment")
 	H.PickSlot(nil)
 	assert(textShown("^What to get next$") and not H.rows.items[1]:IsShown(), "the list didn't come back")
 
@@ -2744,7 +2761,10 @@ step("gear: Equipment says what to get next and who makes it", function ()
 		if r.item == 2996 then r.item = 90801 end
 	end
 	M.AssignGroups(M.recipes, M.unlearned)
-	assert(M.Groups({})[1].name == "Professions", "tools aren't in the first group: " .. M.Groups({})[1].name)
+	local names = {}
+	for _, g in ipairs(M.Groups({ unlearned = true })) do table.insert(names, g.name) end
+	local at = #names - (names[#names] == "Other" and 1 or 0)
+	assert(#names > 1 and names[at] == "Professions", "tools aren't last before Other: " .. table.concat(names, ", "))
 	for _, r in ipairs(M.recipes) do
 		if r.item == 90801 then r.item = 2996 end
 	end
