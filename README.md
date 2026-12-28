@@ -1,4 +1,4 @@
-# Retail Professions 1.28.10-alpha
+# Retail Professions 1.29.0
 
 <div align="center">
   
