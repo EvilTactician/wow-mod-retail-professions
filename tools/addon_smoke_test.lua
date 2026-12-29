@@ -2183,6 +2183,18 @@ step("milling: what a herb is also used in, and a reagent's search", function ()
 	assert(sentCount("^U:%d+:785$") == 1, "what Mageroyal is used in wasn't asked once")
 	assert(textShown("Mageroyal is also used in:"), "no used-in title")
 	assert(textShown("^|cffffd200Alchemy|r$") and textShown("^|cffffd200Tailoring|r$"), "no profession lines")
+	-- The mouse over every line, a profession's name included.
+	local hovered = { heading = 0, recipe = 0 }
+	for _, f in ipairs(allFrames) do
+		local e = rawget(f, "entry")
+		if type(e) == "table" and (e.header or e.spell and e.reagent) and f:IsVisible() then
+			f.__scripts.OnEnter(f)
+			local key = e.header and "heading" or "recipe"
+			hovered[key] = hovered[key] + 1
+		end
+	end
+	assert(hovered.heading > 0 and hovered.recipe > 0, "no used-in lines to hover: " .. hovered.heading .. ", " .. hovered.recipe)
+	RPF.HideItemTooltip()
 	assert(textShown("Elixir of Wisdom") and textShown("Bolt of Linen Cloth"), "no used-in recipes")
 	RPF.Select(RPF.Refine.ByKey("M:785"))
 	assert(sentCount("^U:%d+:785$") == 1, "used-in asked again")
