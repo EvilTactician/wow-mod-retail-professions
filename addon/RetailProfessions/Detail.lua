@@ -661,7 +661,8 @@ local usesTitle = label(pane, "GameFontNormalSmall")
 
 local function usesTip(self)
 	local e = self.entry
-	if not e then return end
+	-- A profession's name over its recipes has nothing more to say.
+	if not e or e.header then return end
 	GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 	if e.rest then
 		GameTooltip:SetText("Also used in")
