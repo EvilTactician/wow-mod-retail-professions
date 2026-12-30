@@ -653,6 +653,8 @@ local function rankSources(skill, rank)
 				or (src.kind == "Q" or src.kind == "R") and tonumber(src.b) or nil
 			table.insert(lines, { text = sourceText(src, info and info.name), pin = { src.kind, src.id, src.name },
 				level = level })
+		elseif src.kind == "Y" then
+			table.insert(far, { text = sourceText(src) .. ", " .. (src.note or "") })
 		elseif src.kind == "L" then
 			table.insert(far, { text = src.name .. ", where you can't go yet" })
 		end
