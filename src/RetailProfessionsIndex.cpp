@@ -15,11 +15,13 @@
  *     their faction; the addon hides those past the skill cap HELLO sends.
  *   - W lists sources the player could use: friendly trainers and vendors, quests for their
  *     race, and nothing on a continent mod-individual-progression hasn't opened for them
- *     or that one of its npc_ipp_* / gobject_ipp_* scripts hides at their progression.
+ *     or that one of its npc_ipp_* / gobject_ipp_* scripts hides at their progression, and
+ *     no vendor whose window leaves the item out at their progression.
  */
 
 #include "RetailProfessions.h"
 #include "Chat.h"
+#include "ConditionMgr.h"
 #include "CreatureData.h"
 #include "DBCStores.h"
 #include "DatabaseEnv.h"
@@ -44,6 +46,7 @@
 #include <cmath>
 #include <limits>
 #include <string_view>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -1890,6 +1893,67 @@ namespace RetailProfessions::Index
             return *where != nullptr;
         }
 
+        // Whether the vendor's window has the item at the player's progression, checked as the core
+        // does when it sends the window. mod-individual-progression hides items from vendors with
+        // conditions on its hidden progression quests. Other conditions (a reputation, a quest) are
+        // something the player can go and do, so those vendors stay listed. `state` asks for a later
+        // progression state instead of the player's own.
+        bool VendorShows(Viewer const& viewer, uint32 creature, uint32 item, uint8 state = 0)
+        {
+            ConditionList const conditions = sConditionMgr->GetConditionsForNpcVendorEvent(creature, item);
+            if (conditions.empty())
+                return true;
+            ConditionSourceInfo info(viewer.player);
+            std::unordered_map<uint32, bool> groups; // one group whose conditions are all met is enough
+            for (Condition* condition : conditions)
+            {
+                bool progression = condition->ConditionType == CONDITION_QUESTREWARDED
+                    && condition->ConditionValue1 > IP_PROGRESSION_QUEST_BASE
+                    && condition->ConditionValue1 <= IP_PROGRESSION_QUEST_BASE + IP_STATE_MAX;
+                bool& met = groups.emplace(condition->ElseGroup, true).first->second;
+                if (!progression)
+                    continue;
+                bool meets = state ? (condition->ConditionValue1 <= IP_PROGRESSION_QUEST_BASE + state) != condition->NegativeCondition
+                    : condition->Meets(info);
+                met = met && meets;
+            }
+            return std::any_of(groups.begin(), groups.end(), [](auto const& group) { return group.second; });
+        }
+
+        // The first progression state past the player's own at which one of the spawns is open to them
+        // (and, for a vendor's `item`, the vendor has it); 0 when there is none.
+        uint8 OpensAt(Viewer const& viewer, std::unordered_map<uint32, std::vector<Spawn>> const& all, uint32 id, Spawn const** where,
+            uint32 item = 0)
+        {
+            auto itr = all.find(id);
+            if (itr == all.end() || viewer.everything || !GetConfig().progressionEnabled)
+                return 0;
+            uint8 last = GetConfig().progressionLimit ? std::min(GetConfig().progressionLimit, IP_STATE_MAX) : IP_STATE_MAX;
+            Viewer later = viewer;
+            for (uint8 state = viewer.progression + 1; state <= last; ++state)
+            {
+                later.progression = state;
+                if (item && !VendorShows(viewer, id, item, state))
+                    continue;
+                *where = BestSpawn(later, &itr->second, false);
+                if (*where)
+                    return state;
+            }
+            return 0;
+        }
+
+        // What brings a player to a progression state.
+        std::string StateText(uint8 state)
+        {
+            static char const* const TEXTS[IP_STATE_MAX + 1] = { "",
+                "after Molten Core", "after Onyxia", "after Blackwing Lair", "once Ahn'Qiraj's gates open",
+                "after the Ahn'Qiraj war", "after the Temple of Ahn'Qiraj", "after Naxxramas", "once Outland opens",
+                "after Karazhan", "after Tempest Keep", "after the Black Temple", "after the Black Temple",
+                "once Northrend opens", "after Naxxramas in Northrend", "after Ulduar", "after the Trial of the Crusader",
+                "after Icecrown Citadel", "after the Ruby Sanctum" };
+            return TEXTS[std::min(state, IP_STATE_MAX)];
+        }
+
         // A drop source is shown unless every spawn of it is somewhere the player can't go yet.
         bool DropOpen(Viewer const& viewer, std::unordered_map<uint32, std::vector<Spawn>> const& all, uint32 id, Spawn const** where,
             std::string* locked = nullptr)
@@ -2248,7 +2312,7 @@ namespace RetailProfessions::Index
             for (Vendor const& v : sources.vendors)
             {
                 Spawn const* where = nullptr;
-                if (!CanUseCreature(viewer, v.creature, &where))
+                if (!VendorShows(viewer, v.creature, entry) || !CanUseCreature(viewer, v.creature, &where))
                     continue;
                 std::string cost = CostText(v.extendedCost);
                 lines.push_back("Sold by " + sObjectMgr->GetCreatureTemplate(v.creature)->Name + " (" + PlaceName(*where) + ")"
@@ -2305,7 +2369,7 @@ namespace RetailProfessions::Index
         }
 
         // A few words for a container's line; ItemOrigin has the rest.
-        std::string ItemOriginNote(ItemSources const& sources, ItemTemplate const* item)
+        std::string ItemOriginNote(Viewer const& viewer, ItemSources const& sources, ItemTemplate const* item)
         {
             std::string note;
             bool daily = std::any_of(sources.quests.begin(), sources.quests.end(), [](uint32 id)
@@ -2315,7 +2379,8 @@ namespace RetailProfessions::Index
             });
             if (!sources.quests.empty())
                 note = daily ? "daily quest reward" : "quest reward";
-            else if (!sources.vendors.empty())
+            else if (std::any_of(sources.vendors.begin(), sources.vendors.end(),
+                [&](Vendor const& v) { return !item || VendorShows(viewer, v.creature, item->ItemId); }))
                 note = "sold by a vendor";
             else if (!sources.creatures.empty() || sources.worldDropCreatures)
                 note = "dropped by creatures";
@@ -2461,6 +2526,8 @@ namespace RetailProfessions::Index
     //   Q  quest     id = quest              a = quest level, b = min level, c = quest giver
     //   R  quest reward of the recipe item, same fields as Q
     //   S  discovery id = spell crafted (0 = any)   a = chance x100, b = skill
+    //   Y  the first to open later, only when nothing above does now: id = creature or gameobject,
+    //                                        a = the progression state, note = what brings it
     //   L  more sources where the player can't go yet: name = the region, a = how many
     void HandleWhere(Player* player, std::string const& req, std::vector<std::string_view> const& args)
     {
@@ -2505,6 +2572,35 @@ namespace RetailProfessions::Index
         {
             return where->map == player->GetMapId() ? player->GetExactDist2d(where->x, where->y) : 1e9f;
         };
+        // Sources progression keeps from the player for now, for when there's nothing else to say.
+        std::vector<std::tuple<uint8, float, std::string>> later; // state that opens it, distance, row
+        auto laterRow = [&](uint32 id, std::string const& name, uint8 state, Spawn const* where, std::vector<std::string> const& details)
+        {
+            later.emplace_back(state, distance(where), FitRow(Acore::StringFormat("Y,{},{},{},{},0,-", id, Escape(name),
+                Escape(PlaceName(*where)), state), StateText(state), details, budget));
+        };
+        auto creatureLater = [&](uint32 id, char const* what, uint32 vendorItem = 0, bool service = true)
+        {
+            CreatureTemplate const* creature = sObjectMgr->GetCreatureTemplate(id);
+            if (!creature || (service && !IsFriendly(viewer, creature->faction)))
+                return;
+            Spawn const* where = nullptr;
+            uint8 state = OpensAt(viewer, sData.creatureSpawns, id, &where, vendorItem);
+            if (!state)
+                return;
+            std::vector<std::string> details;
+            if (service && !creature->SubName.empty())
+                details.push_back(creature->SubName);
+            details.push_back(what);
+            laterRow(id, creature->Name, state, where, details);
+        };
+        auto objectLater = [&](uint32 id, char const* what)
+        {
+            Spawn const* where = nullptr;
+            GameObjectTemplate const* object = sObjectMgr->GetGameObjectTemplate(id);
+            if (uint8 state = object ? OpensAt(viewer, sData.objectSpawns, id, &where) : 0)
+                laterRow(id, object->name, state, where, { what });
+        };
 
         if (AutoRow const* autoRow = AutoRowFor(player, recipe))
             row('A', 0, "", "", std::to_string(autoRow->skill));
@@ -2521,6 +2617,8 @@ namespace RetailProfessions::Index
                 if (!CanUseCreature(viewer, t.creature, &where, &region))
                 {
                     lockedAt(region);
+                    if (region.empty())
+                        creatureLater(t.creature, "Teaches the recipe");
                     continue;
                 }
                 CreatureTemplate const* creature = sObjectMgr->GetCreatureTemplate(t.creature);
@@ -2576,6 +2674,8 @@ namespace RetailProfessions::Index
                 if (!object || !DropOpen(viewer, sData.objectSpawns, t.id, &where, &region))
                 {
                     lockedAt(region);
+                    if (region.empty())
+                        objectLater(t.id, "Teaches the recipe");
                     continue;
                 }
                 details.insert(details.begin(), "Use it to learn the recipe");
@@ -2586,6 +2686,8 @@ namespace RetailProfessions::Index
                 if (!CanUseCreature(viewer, t.id, &where, &region))
                 {
                     lockedAt(region);
+                    if (region.empty())
+                        creatureLater(t.id, "Teaches the recipe");
                     continue;
                 }
                 CreatureTemplate const* creature = sObjectMgr->GetCreatureTemplate(t.id);
@@ -2600,7 +2702,10 @@ namespace RetailProfessions::Index
         auto questRow = [&](char kind, Quest const* quest)
         {
             if (QuestGiverHidden(viewer, quest))
+            {
+                creatureLater(sData.questGivers.at(quest->GetQuestId()), "Gives a quest for the recipe");
                 return;
+            }
             std::string giver, place;
             QuestGiver(viewer, quest, giver, place);
             row(kind, quest->GetQuestId(), quest->GetTitle(), place,
@@ -2629,11 +2734,18 @@ namespace RetailProfessions::Index
             std::vector<std::pair<float, std::string>> vendors;
             for (Vendor const& v : sources.vendors)
             {
+                if (!VendorShows(viewer, v.creature, recipeItem))
+                {
+                    creatureLater(v.creature, "Sells the recipe", recipeItem);
+                    continue;
+                }
                 Spawn const* where = nullptr;
                 std::string region;
                 if (!CanUseCreature(viewer, v.creature, &where, &region))
                 {
                     lockedAt(region);
+                    if (region.empty())
+                        creatureLater(v.creature, "Sells the recipe", recipeItem);
                     continue;
                 }
                 CreatureTemplate const* creature = sObjectMgr->GetCreatureTemplate(v.creature);
@@ -2678,6 +2790,8 @@ namespace RetailProfessions::Index
                 if (!DropOpen(viewer, sData.creatureSpawns, d.id, &where, &region))
                 {
                     lockedAt(region);
+                    if (region.empty())
+                        creatureLater(d.id, "Drops the recipe", 0, false);
                     continue;
                 }
                 std::string tag = RankTag(creature);
@@ -2751,6 +2865,8 @@ namespace RetailProfessions::Index
                 if (!DropOpen(viewer, sData.objectSpawns, d.id, &where, &region))
                 {
                     lockedAt(region);
+                    if (region.empty())
+                        objectLater(d.id, "Holds the recipe");
                     continue;
                 }
                 std::vector<std::string> details;
@@ -2771,13 +2887,19 @@ namespace RetailProfessions::Index
                     if (d.chance)
                         origin.insert(origin.begin(), "Holds it " + Percent(d.chance) + " of the time");
                     auto citr = sData.items.find(d.id);
-                    std::string note = citr != sData.items.end() ? ItemOriginNote(citr->second, container) : "";
+                    std::string note = citr != sData.items.end() ? ItemOriginNote(viewer, citr->second, container) : "";
                     row('C', d.id, container->Name1, "", std::to_string(d.chance), "0", "-", note, origin);
                     ++shown;
                 }
             }
         }
 
+        if (rows.empty())
+        {
+            std::sort(later.begin(), later.end());
+            for (std::size_t i = 0; i < later.size() && i < limit; ++i)
+                rows.push_back(std::get<2>(later[i]));
+        }
         for (auto const& [region, count] : locked)
             row('L', 0, region, "", std::to_string(count));
 
@@ -2927,6 +3049,8 @@ namespace RetailProfessions::Index
             std::vector<std::pair<float, std::string>> vendors;
             for (Vendor const& v : sources.vendors)
             {
+                if (!VendorShows(viewer, v.creature, entry))
+                    continue;
                 Spawn const* where = nullptr;
                 std::string region;
                 if (!CanUseCreature(viewer, v.creature, &where, &region))

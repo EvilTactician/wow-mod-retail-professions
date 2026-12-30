@@ -149,6 +149,10 @@ namespace RetailProfessions
     // empty string becomes "-" (the addon's row parser drops empty values).
     std::string Escape(std::string_view text);
 
+    // mod-individual-progression keeps its state as rewarded hidden quests: this plus 1-18.
+    constexpr uint32 IP_PROGRESSION_QUEST_BASE = 66000;
+    constexpr uint8 IP_STATE_MAX = 18;
+
     // mod-individual-progression's state (0-18), or 18 when it isn't running or doesn't apply.
     uint8 ProgressionState(Player* player);
 

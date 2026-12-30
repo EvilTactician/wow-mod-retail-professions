@@ -1,10 +1,10 @@
-# Retail Professions 1.30.1
+# Retail Professions 1.31.0
 
 <div align="center">
   
 ![Interface Version](https://img.shields.io/badge/Interface-30300-blue)
 ![WoW Version](https://img.shields.io/badge/WoW-3.3.5a-orange)
-[![Version](https://img.shields.io/badge/Version-1.30.1-green)](https://github.com/EvilTactician/wow-mod-retail-professions)
+[![Version](https://img.shields.io/badge/Version-1.31.0-green)](https://github.com/EvilTactician/wow-mod-retail-professions)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
 </div>
@@ -387,7 +387,12 @@ With [mod-individual-progression](https://github.com/Grimfeather/mod-individual-
   reached are left out.
 - So are sources one of its `npc_ipp_*` / `gobject_ipp_*` scripts hides at the player's
   progression, like the Cenarion Hold vendors before Blackwing Lair or Alurmi before Outland, and
-  quests from a giver it hides. The addon asks again after each loading screen.
+  quests from a giver it hides.
+- A vendor is left out for an item its window doesn't show yet at the player's progression, like
+  Rune Thread from Felicia Doan before Outland.
+- When that leaves nothing that teaches a recipe, the first source to open is named with what opens
+  it, like "Later: Kania - Silithus, after Blackwing Lair". The addon asks again after each loading
+  screen.
 
 ## How it works
 

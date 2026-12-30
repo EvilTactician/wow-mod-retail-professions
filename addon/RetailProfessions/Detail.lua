@@ -970,6 +970,8 @@ local function sourceText(src, r)
 	elseif k == "S" then
 		local from = src.name ~= "" and ("while making " .. src.name) or ("from " .. (M.skillName or "") .. " research")
 		return string.format("%sDiscovery|r %s at skill %s%s", GOLD, from, tostring(src.b), chanceText(src.a))
+	elseif k == "Y" then
+		return string.format("%sLater|r  %s%s, |cffff8040%s|r", GOLD, src.name, where(src), src.note or "")
 	elseif k == "L" then
 		local n = tonumber(src.a) or 0
 		return string.format("%sAnd %d more in %s, once it opens to you|r", DIM, n, src.name)
@@ -994,7 +996,7 @@ end
 local TIP_TITLE = {
 	A = "Learned automatically", T = "Trainer", N = "Taught by", G = "Learned from", V = "Vendor", D = "Drop",
 	P = "Pickpocket", K = "Skinning", X = "World drop", O = "Found in", C = "Inside", Q = "Quest", R = "Quest reward",
-	S = "Discovery", L = "Not open to you yet",
+	S = "Discovery", L = "Not open to you yet", Y = "Later",
 	B = "Crafted", H = "Gathered", F = "Fished", E = "Disenchanted", M = "Milled", J = "Prospected",
 }
 
@@ -1012,7 +1014,9 @@ local function sourceTip(src)
 			tip:AddLine(line, 1, 1, 1, true)
 			any = true
 		end
-		if src.kind == "L" then
+		if src.kind == "Y" then
+			tip:AddLine("Not there for you yet: " .. (src.note or "") .. ".", 1, 1, 1, true)
+		elseif src.kind == "L" then
 			tip:AddLine("Those sources are on a continent your progression hasn't reached.", 1, 1, 1, true)
 		elseif src.kind == "S" then
 			tip:AddLine("Each craft has a small chance to teach it, once your skill is high enough.", 1, 1, 1, true)

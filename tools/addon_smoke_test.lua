@@ -606,6 +606,7 @@ end
 
 local sent = {}
 local millJob -- the request id of the milling job the fake server is running
+local laterOnly -- the fake server has only a source that opens later
 local function serve(msg)
 	local cmd, req = msg:match("^([^:]+):([^:]*)")
 	table.insert(sent, msg)
@@ -637,6 +638,11 @@ local function serve(msg)
 		reply("LE:" .. req)
 	elseif cmd == "W" then
 		reply("WR:" .. req .. ":3914:4355")
+		if laterOnly then
+			reply("WD:" .. req .. ":Y,15419,Kania,Silithus,3,0,-,after Blackwing Lair,Enchanting Supplies%0ASells the recipe")
+			reply("WE:" .. req)
+			return
+		end
 		-- Old-style rows (7 fields) and guide rows (a note and tooltip details), more than fit.
 		reply("WD:" .. req .. ":V,1474,Rann Flamespinner,Elwynn Forest,100,1,Friendly with Stormwind;D,100,Gruff Swiftbite,Elwynn%2C Forest,550,10-11,-;X,0,-,-,1234,10-20,-")
 		reply("WD:" .. req .. ":N,8696,Henry Stern,Razorfen Downs,0,0,-,-,Talk to them to learn the recipe%0ANeeds Tailoring 125"
@@ -1311,6 +1317,23 @@ step("where-to-learn is asked once, however often the recipe redraws", function 
 	local after = 0
 	for _, m in ipairs(sent) do if m:match("^W:") then after = after + 1 end end
 	assert(before == 1 and after == 1, "W sent " .. before .. " then " .. after .. " times")
+end)
+
+step("a recipe nothing teaches yet says who will, and when", function ()
+	laterOnly = true
+	fire("PLAYER_ENTERING_WORLD")
+	tick(3)
+	RPF.Select(M.bySpell[2385])
+	RPF.Select(M.bySpell[3914])
+	tick(0.5)
+	assert(textShown("Later|r  Kania .*Silithus.*after Blackwing Lair"), "later source not shown")
+	assert(not textShown("Nothing teaches this"), "still says nothing teaches it")
+	laterOnly = nil
+	fire("PLAYER_ENTERING_WORLD")
+	tick(3)
+	RPF.Select(M.bySpell[2385])
+	RPF.Select(M.bySpell[3914])
+	tick(0.5)
 end)
 
 step("favorites go to the top", function ()
