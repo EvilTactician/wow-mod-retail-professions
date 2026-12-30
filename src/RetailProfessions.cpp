@@ -59,8 +59,6 @@ namespace RetailProfessions
 
         std::unordered_map<ObjectGuid::LowType, SessionState> sSessions;
 
-        constexpr uint32 IP_PROGRESSION_QUEST_BASE = 66000;
-        constexpr uint8 IP_STATE_MAX = 18;
         constexpr uint8 IP_STATE_TBC = 8;
         constexpr uint8 IP_STATE_WOTLK = 13;
     }

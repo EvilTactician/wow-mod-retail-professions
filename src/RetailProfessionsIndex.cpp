@@ -15,11 +15,13 @@
  *     their faction; the addon hides those past the skill cap HELLO sends.
  *   - W lists sources the player could use: friendly trainers and vendors, quests for their
  *     race, and nothing on a continent mod-individual-progression hasn't opened for them
- *     or that one of its npc_ipp_* / gobject_ipp_* scripts hides at their progression.
+ *     or that one of its npc_ipp_* / gobject_ipp_* scripts hides at their progression, and
+ *     no vendor whose window leaves the item out at their progression.
  */
 
 #include "RetailProfessions.h"
 #include "Chat.h"
+#include "ConditionMgr.h"
 #include "CreatureData.h"
 #include "DBCStores.h"
 #include "DatabaseEnv.h"
@@ -1890,6 +1892,28 @@ namespace RetailProfessions::Index
             return *where != nullptr;
         }
 
+        // Whether the vendor's window has the item at the player's progression, checked as the core
+        // does when it sends the window. mod-individual-progression hides items from vendors with
+        // conditions on its hidden progression quests. Other conditions (a reputation, a quest) are
+        // something the player can go and do, so those vendors stay listed.
+        bool VendorShows(Viewer const& viewer, uint32 creature, uint32 item)
+        {
+            ConditionList const conditions = sConditionMgr->GetConditionsForNpcVendorEvent(creature, item);
+            if (conditions.empty())
+                return true;
+            ConditionSourceInfo info(viewer.player);
+            std::unordered_map<uint32, bool> groups; // one group whose conditions are all met is enough
+            for (Condition* condition : conditions)
+            {
+                bool progression = condition->ConditionType == CONDITION_QUESTREWARDED
+                    && condition->ConditionValue1 > IP_PROGRESSION_QUEST_BASE
+                    && condition->ConditionValue1 <= IP_PROGRESSION_QUEST_BASE + IP_STATE_MAX;
+                bool& met = groups.emplace(condition->ElseGroup, true).first->second;
+                met = met && (!progression || condition->Meets(info));
+            }
+            return std::any_of(groups.begin(), groups.end(), [](auto const& group) { return group.second; });
+        }
+
         // A drop source is shown unless every spawn of it is somewhere the player can't go yet.
         bool DropOpen(Viewer const& viewer, std::unordered_map<uint32, std::vector<Spawn>> const& all, uint32 id, Spawn const** where,
             std::string* locked = nullptr)
@@ -2248,7 +2272,7 @@ namespace RetailProfessions::Index
             for (Vendor const& v : sources.vendors)
             {
                 Spawn const* where = nullptr;
-                if (!CanUseCreature(viewer, v.creature, &where))
+                if (!VendorShows(viewer, v.creature, entry) || !CanUseCreature(viewer, v.creature, &where))
                     continue;
                 std::string cost = CostText(v.extendedCost);
                 lines.push_back("Sold by " + sObjectMgr->GetCreatureTemplate(v.creature)->Name + " (" + PlaceName(*where) + ")"
@@ -2305,7 +2329,7 @@ namespace RetailProfessions::Index
         }
 
         // A few words for a container's line; ItemOrigin has the rest.
-        std::string ItemOriginNote(ItemSources const& sources, ItemTemplate const* item)
+        std::string ItemOriginNote(Viewer const& viewer, ItemSources const& sources, ItemTemplate const* item)
         {
             std::string note;
             bool daily = std::any_of(sources.quests.begin(), sources.quests.end(), [](uint32 id)
@@ -2315,7 +2339,8 @@ namespace RetailProfessions::Index
             });
             if (!sources.quests.empty())
                 note = daily ? "daily quest reward" : "quest reward";
-            else if (!sources.vendors.empty())
+            else if (std::any_of(sources.vendors.begin(), sources.vendors.end(),
+                [&](Vendor const& v) { return !item || VendorShows(viewer, v.creature, item->ItemId); }))
                 note = "sold by a vendor";
             else if (!sources.creatures.empty() || sources.worldDropCreatures)
                 note = "dropped by creatures";
@@ -2629,6 +2654,8 @@ namespace RetailProfessions::Index
             std::vector<std::pair<float, std::string>> vendors;
             for (Vendor const& v : sources.vendors)
             {
+                if (!VendorShows(viewer, v.creature, recipeItem))
+                    continue;
                 Spawn const* where = nullptr;
                 std::string region;
                 if (!CanUseCreature(viewer, v.creature, &where, &region))
@@ -2771,7 +2798,7 @@ namespace RetailProfessions::Index
                     if (d.chance)
                         origin.insert(origin.begin(), "Holds it " + Percent(d.chance) + " of the time");
                     auto citr = sData.items.find(d.id);
-                    std::string note = citr != sData.items.end() ? ItemOriginNote(citr->second, container) : "";
+                    std::string note = citr != sData.items.end() ? ItemOriginNote(viewer, citr->second, container) : "";
                     row('C', d.id, container->Name1, "", std::to_string(d.chance), "0", "-", note, origin);
                     ++shown;
                 }
@@ -2927,6 +2954,8 @@ namespace RetailProfessions::Index
             std::vector<std::pair<float, std::string>> vendors;
             for (Vendor const& v : sources.vendors)
             {
+                if (!VendorShows(viewer, v.creature, entry))
+                    continue;
                 Spawn const* where = nullptr;
                 std::string region;
                 if (!CanUseCreature(viewer, v.creature, &where, &region))
