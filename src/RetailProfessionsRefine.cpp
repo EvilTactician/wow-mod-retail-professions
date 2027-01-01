@@ -31,6 +31,7 @@
 #include "StringFormat.h"
 #include "Timer.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
